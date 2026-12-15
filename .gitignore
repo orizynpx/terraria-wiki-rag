@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# Data & large artifacts
+*.zim
+*.jsonl
+*.pkl
+*.joblib
+*.parquet
+data/
+artifacts/
+outputs/
+ragas_results*.csv
+
+# OS & editors
+.DS_Store
+.ipynb_checkpoints/
+
+# Docs
+AGENTS.md
