@@ -317,6 +317,40 @@ def _row_to_line(tr: Tag) -> tuple[str, bool, int]:
     return " | ".join(text for text in texts if text), all_th, len(cells)
 
 
+def _split_text_by_words(
+    text: str,
+    count_tokens: TokenCounter,
+    max_tokens: int,
+) -> list[str]:
+    """Greedily split one long line into whitespace-preserving token-ish pieces."""
+    pieces: list[str] = []
+    buf: list[str] = []
+    buf_tokens = 0
+    for word in text.split():
+        word_tokens = max(1, count_tokens(word))
+        if buf and buf_tokens + word_tokens + 1 > max_tokens:
+            pieces.append(" ".join(buf))
+            buf = []
+            buf_tokens = 0
+        if word_tokens > max_tokens:
+            # Extremely long unbroken token: split conservatively by chars.
+            chunk_size = max(1, max_tokens)
+            if buf:
+                pieces.append(" ".join(buf))
+                buf = []
+                buf_tokens = 0
+            for start in range(0, len(word), chunk_size):
+                piece = word[start : start + chunk_size]
+                if piece:
+                    pieces.append(piece)
+            continue
+        buf.append(word)
+        buf_tokens += word_tokens + 1
+    if buf:
+        pieces.append(" ".join(buf))
+    return pieces
+
+
 def _table_blocks(
     table: Tag,
     count_tokens: TokenCounter,
@@ -358,18 +392,27 @@ def _table_blocks(
             blocks.append(Block(text=text, kind="table"))
 
     blocks: list[Block] = []
+    prefix_tokens = count_tokens("\n".join(prefix)) if prefix else 0
     current: list[str] = list(prefix)
-    current_tokens = count_tokens("\n".join(current)) if current else 0
+    current_tokens = prefix_tokens
 
     for line in data_lines:
-        line_tokens = max(1, count_tokens(line))
-        has_data = len(current) > len(prefix)
-        if has_data and current_tokens + line_tokens > max_tokens:
-            emit(current)
-            current = list(prefix)
-            current_tokens = count_tokens("\n".join(current)) if current else 0
-        current.append(line)
-        current_tokens += line_tokens + 1
+        if count_tokens(line) > max_tokens:
+            # Only split pathological single rows; keep normal rows intact even
+            # if prefix + row slightly overshoots the table token target.
+            budget = max(1, max_tokens - prefix_tokens - 1)
+            pieces = _split_text_by_words(line, count_tokens, budget)
+        else:
+            pieces = [line]
+        for piece in pieces:
+            piece_tokens = max(1, count_tokens(piece))
+            has_data = len(current) > len(prefix)
+            if has_data and current_tokens + piece_tokens > max_tokens:
+                emit(current)
+                current = list(prefix)
+                current_tokens = prefix_tokens
+            current.append(piece)
+            current_tokens += piece_tokens + 1
 
     emit(current)
     return blocks
@@ -514,40 +557,6 @@ def _merge_stub_sections(
             result.append(Section(_INTRODUCTION, pending, path=(_INTRODUCTION,)))
 
     return result
-
-
-def _split_text_by_words(
-    text: str,
-    count_tokens: TokenCounter,
-    max_tokens: int,
-) -> list[str]:
-    """Greedily split one long line into whitespace-preserving token-ish pieces."""
-    pieces: list[str] = []
-    buf: list[str] = []
-    buf_tokens = 0
-    for word in text.split():
-        word_tokens = max(1, count_tokens(word))
-        if buf and buf_tokens + word_tokens + 1 > max_tokens:
-            pieces.append(" ".join(buf))
-            buf = []
-            buf_tokens = 0
-        if word_tokens > max_tokens:
-            # Extremely long unbroken token: split conservatively by chars.
-            chunk_size = max(1, max_tokens)
-            if buf:
-                pieces.append(" ".join(buf))
-                buf = []
-                buf_tokens = 0
-            for start in range(0, len(word), chunk_size):
-                piece = word[start : start + chunk_size]
-                if piece:
-                    pieces.append(piece)
-            continue
-        buf.append(word)
-        buf_tokens += word_tokens + 1
-    if buf:
-        pieces.append(" ".join(buf))
-    return pieces
 
 
 def _split_oversized_block(
