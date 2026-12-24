@@ -83,9 +83,21 @@ def test_expand_query_resolves_acronyms_and_flags_out_of_scope():
 def test_expand_query_preserves_question_without_known_alias():
     records = build_alias_records(["Zenith"])
     expansion = expand_query("What is the Zenith damage?", records)
-    # The canonical title is already in the question, so no redundant append.
+    # The title is already in the question and single-word title aliases are
+    # not used for query expansion.
     assert expansion.lexical_query == "What is the Zenith damage?"
-    assert expansion.canonical_titles == ("Zenith",)
+    assert expansion.canonical_titles == ()
+
+
+def test_expand_query_ignores_generic_single_word_redirects():
+    records = build_alias_records(
+        ["Wall of Flesh", "Summon weapons"],
+        [("Summon", "Summon weapons")],
+    )
+    expansion = expand_query("How do I summon wof?", records)
+    assert "Wall of Flesh" in expansion.canonical_titles
+    assert "Summon weapons" not in expansion.canonical_titles
+    assert "Summon weapons" not in expansion.lexical_query
 
 
 def test_build_lexical_text_includes_title_section_aliases_and_body():

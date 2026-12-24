@@ -240,16 +240,23 @@ class QueryExpansion:
     out_of_scope_targets: tuple[str, ...]
 
 
+_QUERY_EXPANSION_KINDS = frozenset({"acronym", "compact", "curated"})
+
+
 def _alias_lookup(
     records: Sequence[AliasRecord],
-) -> tuple[dict[str, tuple[str, ...]], dict[str, tuple[str, ...]]]:
-    in_scope: dict[str, list[str]] = defaultdict(list)
+) -> tuple[dict[str, tuple[tuple[str, str], ...]], dict[str, tuple[str, ...]]]:
+    in_scope: dict[str, list[tuple[str, str]]] = defaultdict(list)
     out_scope: dict[str, list[str]] = defaultdict(list)
     for record in records:
-        target = in_scope if record.in_scope else out_scope
-        bucket = target[record.normalized]
-        if record.canonical_title not in bucket:
-            bucket.append(record.canonical_title)
+        if record.in_scope:
+            pair = (record.canonical_title, record.kind)
+            if pair not in in_scope[record.normalized]:
+                in_scope[record.normalized].append(pair)
+        else:
+            bucket = out_scope[record.normalized]
+            if record.canonical_title not in bucket:
+                bucket.append(record.canonical_title)
     return (
         {key: tuple(sorted(values)) for key, values in in_scope.items()},
         {key: tuple(sorted(values)) for key, values in out_scope.items()},
@@ -276,7 +283,14 @@ def expand_query(question: str, records: Sequence[AliasRecord]) -> QueryExpansio
     for start in range(len(tokens)):
         for size in range(1, min(max_terms, len(tokens) - start) + 1):
             key = " ".join(tokens[start : start + size])
-            for title in in_scope.get(key, ()):
+            matched_in_scope = in_scope.get(key, ())
+            for title, kind in matched_in_scope:
+                # Single common words such as "summon" or "craft" are often
+                # redirect aliases; expanding them adds unrelated pages. Keep
+                # single-token expansion for real shorthands (acronyms,
+                # compact forms, curated aliases), plus multi-word aliases.
+                if len(key.split()) < 2 and kind not in _QUERY_EXPANSION_KINDS:
+                    continue
                 if title not in canonical_found:
                     canonical_found.append(title)
             # Only report an out-of-scope match when no in-scope alias owns it.
