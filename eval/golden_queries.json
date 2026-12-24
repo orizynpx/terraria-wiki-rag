@@ -85,7 +85,7 @@
     "category": "recipe",
     "difficulty": "easy",
     "question": "How is the Cell Phone crafted?",
-    "expected_pages": ["Cell Phone", "PDA", "Magic Mirror"],
+    "expected_pages": ["Cell Phone", "PDA", "Magic Mirrors"],
     "ground_truth": "The Cell Phone is crafted at a Tinkerer's Workshop from a PDA and a Magic Mirror or Ice Mirror.",
     "answerable": true
   },
@@ -103,7 +103,7 @@
     "category": "recipe",
     "difficulty": "easy",
     "question": "What materials are needed to make a Bed?",
-    "expected_pages": ["Bed", "Silk", "Sawmill"],
+    "expected_pages": ["Beds", "Silk", "Sawmill"],
     "ground_truth": "A Bed is crafted at a Sawmill from 5 Silk and 15 Wood.",
     "answerable": true
   },
@@ -159,7 +159,7 @@
     "category": "alias",
     "difficulty": "easy",
     "question": "How do I summon wof?",
-    "expected_pages": ["Wall of Flesh", "Guide Voodoo Doll", "Underworld"],
+    "expected_pages": ["Wall of Flesh", "Guide Voodoo Doll", "The Underworld"],
     "ground_truth": "Throw a Guide Voodoo Doll into lava in the Underworld; this kills the Guide and summons the Wall of Flesh.",
     "answerable": true
   },
@@ -168,7 +168,7 @@
     "category": "alias",
     "difficulty": "easy",
     "question": "How do I summon eol?",
-    "expected_pages": ["Empress of Light", "Prismatic Lacewing", "Hallow"],
+    "expected_pages": ["Empress of Light", "Prismatic Lacewing", "The Hallow"],
     "ground_truth": "Kill a Prismatic Lacewing at night in the Hallow to summon the Empress of Light.",
     "answerable": true
   },
