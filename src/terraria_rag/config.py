@@ -38,9 +38,24 @@ LOCAL_DATA_DIR = Path(os.environ.get("TERRARIA_RAG_DATA", "/content/data"))
 LOCAL_PROCESSED_DIR = LOCAL_DATA_DIR / "processed"
 
 ZIM_FILENAME = "terraria.wiki.gg_en_all_full_2026-10.zim"
-ZIM_PATH = Path(
-    os.environ.get("TERRARIA_RAG_ZIM", str(DRIVE_RAW_DIR / ZIM_FILENAME))
-)
+
+
+def _default_zim_path() -> Path:
+    explicit = os.environ.get("TERRARIA_RAG_ZIM")
+    if explicit:
+        return Path(explicit)
+    candidates = (
+        DRIVE_RAW_DIR / ZIM_FILENAME,
+        PROJECT_ROOT / "data" / "raw" / ZIM_FILENAME,
+        PROJECT_ROOT / ZIM_FILENAME,
+    )
+    for candidate in candidates:
+        if candidate.exists():
+            return candidate
+    return candidates[0]
+
+
+ZIM_PATH = _default_zim_path()
 ZIM_SNAPSHOT = "2026-10-23"  # dc:issued from the Kiwix catalog entry
 ZIM_URL = (
     "https://lb.download.kiwix.org/zim/other/terraria.wiki.gg_en_all_full_2026-10.zim"
