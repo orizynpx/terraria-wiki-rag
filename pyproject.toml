@@ -18,19 +18,18 @@ dependencies = [
 cpu = [
     "libzim==4.1.0",
     "pyarrow==26.0.1",
-    "pandas==3.1.2",
     "tqdm==4.70.2",
     "transformers==5.27.1",
     "tokenizers==0.23.3",
     "datasets==5.2.0",
     "ragas==0.4.4",
     "google-genai==3.11.1",
-    "ipython==9.19.1",
 ]
 # Embed once and serve inference (Colab T4 runtime). torch stays Colab's build.
+# pandas and ipython come from the Colab image; pinning them conflicts with the
+# google-colab meta package and is unnecessary for this project.
 t4 = [
     "pyarrow==26.0.1",
-    "pandas==3.1.2",
     "tqdm==4.70.2",
     "transformers==5.27.1",
     "tokenizers==0.23.3",
@@ -38,7 +37,6 @@ t4 = [
     "lancedb==0.42.1",
     "pylance==15.0.0",
     "huggingface-hub==2.8.0",
-    "ipython==9.19.1",
 ]
 dev = [
     "pytest==9.2.0",
