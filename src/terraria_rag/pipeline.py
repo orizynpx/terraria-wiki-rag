@@ -10,7 +10,6 @@ from .config import RETRIEVAL, RetrievalConfig
 from .index import search_dense, search_lexical
 from .retrieval import (
     Candidate,
-    collapse_by_page,
     format_contexts,
     fuse_branch_records,
     select_contexts,
@@ -42,7 +41,9 @@ def retrieve(
 ) -> RetrievalTrace:
     """Run filtered dense + BM25 retrieval, RRF, rerank, and context selection."""
     expansion = expand_query(question, alias_records)
-    query_vector = embedder.encode_query(question)
+    # A resolved alias (for example eol -> Empress of Light) helps dense
+    # retrieval as well as lexical search.
+    query_vector = embedder.encode_query(expansion.lexical_query)
 
     dense_records = tuple(
         search_dense(
@@ -61,12 +62,10 @@ def retrieve(
         )
     )
     fused = tuple(fuse_branch_records(dense_records, lexical_records, config=config))
-    pool = tuple(
-        collapse_by_page(
-            fused,
-            max_per_page=config.max_chunks_per_page,
-        )[: config.rerank_candidates]
-    )
+    # Do not cap per page before reranking: an item's stat/infobox chunk can
+    # rank just below another section of the same page and would be dropped.
+    # The per-page cap is still enforced by ``select_contexts`` after rerank.
+    pool = fused[: config.rerank_candidates]
     reranked = tuple(reranker.rerank(question, pool)) if pool else ()
     selected = tuple(select_contexts(reranked, config=config))
     contexts = tuple(format_contexts(selected))
@@ -89,7 +88,10 @@ def scope_note_for_expansion(expansion: QueryExpansion) -> str | None:
         return None
     targets = ", ".join(f'"{target}"' for target in expansion.out_of_scope_targets)
     return (
-        f"Part of the question maps to wiki content outside the indexed corpus: {targets}."
+        f"The question maps to wiki content outside the indexed corpus: {targets}. "
+        "Treat this as an out-of-scope request: abstain and state that it is "
+        "outside the indexed Terraria Official Wiki corpus. Do not reconstruct "
+        "an answer from incidental mentions in other sources."
     )
 
 

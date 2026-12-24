@@ -41,7 +41,11 @@ def make_record(chunk_id, page, text, lexical, namespace="main"):
 
 
 class FakeEmbedder:
+    def __init__(self):
+        self.queries = []
+
     def encode_query(self, query):
+        self.queries.append(query)
         return [1.0, 0.0, 0.0]
 
 
@@ -89,15 +93,17 @@ def test_retrieve_runs_all_stages_and_returns_contexts(table):
         max_context_chunks=1,
         max_context_tokens=1000,
     )
+    embedder = FakeEmbedder()
     trace = retrieve(
         table,
         "How do I summon wof?",
-        embedder=FakeEmbedder(),
+        embedder=embedder,
         reranker=FakeReranker(),
         alias_records=alias_records,
         config=config,
         where=build_metadata_filter(snapshot="snap"),
     )
+    assert "Wall of Flesh" in embedder.queries[0]
     assert trace.dense_records[0]["chunk_id"] == "c1"
     assert trace.lexical_records
     assert trace.fused
@@ -119,4 +125,5 @@ def test_scope_note_for_out_of_scope_redirect():
     note = scope_note_for_expansion(expansion)
     assert note is not None
     assert "Legacy:Tizona" in note
+    assert "out-of-scope" in note
     assert scope_note_for_expansion(expand_query("What is Zenith?", records)) is None
