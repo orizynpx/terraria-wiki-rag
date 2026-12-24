@@ -1,0 +1,99 @@
+from terraria_rag.aliases import (
+    acronym_for_title,
+    alias_tokens,
+    aliases_by_page,
+    build_alias_records,
+    build_lexical_text,
+    compact_alias,
+    expand_query,
+    normalized_alias,
+)
+
+
+def test_text_normalization_handles_case_punctuation_and_diacritics():
+    assert alias_tokens("S.D.M.G.") == ("s", "d", "m", "g")
+    assert normalized_alias("  True   Night's Edge ") == "true night s edge"
+    assert compact_alias("S.D.M.G.") == "sdmg"
+    assert compact_alias("Wiesnbräu") == "wiesnbrau"
+
+
+def test_acronym_for_title_keeps_connectors_and_skips_noisy_titles():
+    assert acronym_for_title("Wall of Flesh") == "wof"
+    assert acronym_for_title("Eater of Worlds") == "eow"
+    assert acronym_for_title("Empress of Light") == "eol"
+    assert acronym_for_title("S.D.M.G.") == "sdmg"
+    assert acronym_for_title("Zenith") == ""
+    assert acronym_for_title("King Slime") == ""  # 2-letter acronyms are too noisy
+    assert acronym_for_title("Guide:Class setups") == ""
+
+
+def test_build_alias_records_handles_in_scope_and_legacy_redirects():
+    pages = ["Wall of Flesh", "S.D.M.G.", "Eater of Worlds", "Volcano"]
+    redirects = [
+        ("Fiery Greatsword", "Volcano"),
+        ("Tizona", "Legacy:Tizona"),
+        ("Wof", "Wall of Flesh"),
+    ]
+    records = build_alias_records(
+        pages,
+        redirects,
+        extra_aliases={"S.D.M.G.": ["Space Dolphin Machine Gun"]},
+    )
+
+    by_key = {(r.normalized, r.canonical_title): r for r in records}
+    assert by_key[("wof", "Wall of Flesh")].in_scope
+    assert by_key[("sdmg", "S.D.M.G.")].in_scope
+    assert by_key[("eow", "Eater of Worlds")].in_scope
+    assert by_key[("fiery greatsword", "Volcano")].in_scope
+    assert by_key[("fiery greatsword", "Volcano")].kind == "redirect"
+
+    tizona = by_key[("tizona", "Legacy:Tizona")]
+    assert tizona.in_scope is False
+    assert tizona.kind == "redirect_out_of_scope"
+
+    grouped = aliases_by_page(records)
+    assert "wof" in grouped["Wall of Flesh"]
+    assert "sdmg" in grouped["S.D.M.G."]
+    assert "Space Dolphin Machine Gun" in grouped["S.D.M.G."]
+    assert "Tizona" not in grouped
+
+
+def test_expand_query_resolves_acronyms_and_flags_out_of_scope():
+    records = build_alias_records(
+        ["Wall of Flesh", "S.D.M.G.", "Eater of Worlds"],
+        [("Tizona", "Legacy:Tizona")],
+    )
+
+    wof = expand_query("How do I summon wof?", records)
+    assert "Wall of Flesh" in wof.canonical_titles
+    assert "Wall of Flesh" in wof.lexical_query
+    assert wof.out_of_scope_targets == ()
+
+    sdmg = expand_query("What is the sdmg and where does it drop?", records)
+    assert "S.D.M.G." in sdmg.canonical_titles
+
+    dotted = expand_query("Explain S.D.M.G. drops", records)
+    assert "S.D.M.G." in dotted.canonical_titles
+
+    tizona = expand_query("How do you craft the Tizona?", records)
+    assert tizona.out_of_scope_targets == ("Legacy:Tizona",)
+    assert tizona.canonical_titles == ()
+
+
+def test_expand_query_preserves_question_without_known_alias():
+    records = build_alias_records(["Zenith"])
+    expansion = expand_query("What is the Zenith damage?", records)
+    # The canonical title is already in the question, so no redundant append.
+    assert expansion.lexical_query == "What is the Zenith damage?"
+    assert expansion.canonical_titles == ("Zenith",)
+
+
+def test_build_lexical_text_includes_title_section_aliases_and_body():
+    text = build_lexical_text(
+        "S.D.M.G.",
+        "Stats",
+        "[Page: S.D.M.G. | Section: Stats] Damage | 50",
+        aliases=("sdmg", "Space Dolphin Machine Gun"),
+    )
+    assert text.startswith("S.D.M.G. Stats sdmg Space Dolphin Machine Gun")
+    assert "Damage | 50" in text

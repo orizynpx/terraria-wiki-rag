@@ -1,0 +1,274 @@
+from terraria_rag.citations import (
+    citation_summary,
+    extract_citations,
+    find_invalid_citations,
+    format_sources_markdown,
+)
+from terraria_rag.config import RetrievalConfig
+from terraria_rag.retrieval import (
+    Candidate,
+    candidate_from_record,
+    collapse_by_page,
+    format_contexts,
+    fuse_branch_records,
+    rerank_candidates,
+    rrf_fuse,
+    select_contexts,
+    strip_chunk_header,
+)
+
+
+def make_candidate(row_id, page="Page", tokens=100, section="Sec", text=None, **kw):
+    if text is None:
+        text = f"[Page: {page} | Section: {section}] body of chunk {row_id}"
+    return Candidate(
+        row_id=row_id,
+        page_title=page,
+        section_title=section,
+        text=text,
+        token_count=tokens,
+        **kw,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Retrieval: RRF, cap, budget
+# ---------------------------------------------------------------------------
+
+
+def test_rrf_fuse_orders_by_reciprocal_rank():
+    fused = rrf_fuse({"dense": [1, 2, 3], "bm25": [3, 2, 4]}, k=60)
+    assert [key for key, _ in fused] == [3, 2, 1, 4]
+    scores = dict(fused)
+    assert scores[2] == 2 / 62
+    assert scores[3] == 1 / 63 + 1 / 61
+    assert scores[1] == 1 / 61
+    assert scores[4] == 1 / 63
+
+
+def test_rrf_fuse_does_not_double_count_duplicates_in_one_ranking():
+    assert rrf_fuse({"dense": [1, 1, 1]}, k=60) == [(1, 1 / 61)]
+
+
+def test_rrf_fuse_is_deterministic_on_ties():
+    first = rrf_fuse({"a": [1, 2], "b": [2, 1]}, k=60)
+    second = rrf_fuse({"a": [1, 2], "b": [2, 1]}, k=60)
+    assert first == second
+    assert {key for key, _ in first} == {1, 2}
+
+
+def test_select_contexts_enforces_page_cap_and_budget():
+    candidates = [
+        make_candidate(0, page="A", tokens=100),
+        make_candidate(1, page="A", tokens=100),
+        make_candidate(2, page="A", tokens=100),  # third from A: capped
+        make_candidate(3, page="B", tokens=100),
+        make_candidate(4, page="C", tokens=100),  # would exceed budget
+    ]
+    config = RetrievalConfig(
+        max_context_chunks=5, max_chunks_per_page=2, max_context_tokens=350
+    )
+    selected = select_contexts(candidates, config)
+    assert [c.row_id for c in selected] == [0, 1, 3]
+
+
+def test_select_contexts_respects_chunk_cap():
+    candidates = [make_candidate(i, page=f"P{i}", tokens=10) for i in range(6)]
+    config = RetrievalConfig(
+        max_context_chunks=3, max_chunks_per_page=2, max_context_tokens=4000
+    )
+    assert [c.row_id for c in select_contexts(candidates, config)] == [0, 1, 2]
+
+
+def test_select_contexts_skips_oversized_chunk_and_keeps_looking():
+    candidates = [
+        make_candidate(0, page="Big", tokens=500),
+        make_candidate(1, page="Small", tokens=100),
+    ]
+    config = RetrievalConfig(
+        max_context_chunks=5, max_chunks_per_page=2, max_context_tokens=250
+    )
+    assert [c.row_id for c in select_contexts(candidates, config)] == [1]
+
+
+def test_select_contexts_allows_first_chunk_when_budget_is_exact():
+    candidates = [make_candidate(0, page="A", tokens=250)]
+    config = RetrievalConfig(
+        max_context_chunks=5, max_chunks_per_page=2, max_context_tokens=250
+    )
+    assert [c.row_id for c in select_contexts(candidates, config)] == [0]
+
+
+def test_strip_chunk_header_and_format_contexts():
+    candidates = [
+        make_candidate(0, page="Zenith", section="Stats"),
+        make_candidate(1, page="Guide:Class setups", section="Mage"),
+    ]
+    assert strip_chunk_header(candidates[0]) == "body of chunk 0"
+    blocks = format_contexts(candidates)
+    assert blocks[0] == "[Source 1] Zenith — Stats\nbody of chunk 0"
+    assert blocks[1] == "[Source 2] Guide:Class setups — Mage\nbody of chunk 1"
+
+
+def test_strip_chunk_header_passes_through_unprefixed_text():
+    candidate = make_candidate(0, text="plain text without header")
+    assert strip_chunk_header(candidate) == "plain text without header"
+
+
+# ---------------------------------------------------------------------------
+# Citations
+# ---------------------------------------------------------------------------
+
+
+def test_extract_citations_dedupes_and_filters_to_passed_range():
+    text = "A [1] b [3][1] c [0] [9] [2]"
+    assert extract_citations(text, max_index=5) == [1, 3, 2]
+    assert extract_citations(text) == [1, 3, 0, 9, 2]
+
+
+def test_extract_citations_handles_empty_or_missing():
+    assert extract_citations("") == []
+    assert extract_citations("no markers here") == []
+
+
+def test_find_invalid_citations_flags_zero_and_out_of_range():
+    assert find_invalid_citations("x [1] [0] [7] [7] [3]", 3) == [0, 7]
+
+
+def test_format_sources_markdown_dedupes_pages_and_builds_urls():
+    candidates = [
+        make_candidate(0, page="Zenith", section="Stats"),
+        make_candidate(1, page="Zenith", section="Crafting"),
+        make_candidate(
+            2,
+            page="Guide:Class setups",
+            section="Mage",
+            url="https://terraria.wiki.gg/wiki/Guide:Class_setups",
+        ),
+    ]
+    markdown = format_sources_markdown(candidates)
+    lines = markdown.splitlines()
+    assert lines == [
+        "- [Zenith](https://terraria.wiki.gg/wiki/Zenith)",
+        "- [Guide:Class setups](https://terraria.wiki.gg/wiki/Guide:Class_setups)",
+    ]
+
+
+def test_citation_summary():
+    assert citation_summary(5, [1, 3]) == "Passed: [1..5] | Cited: [1, 3]"
+    assert citation_summary(0, []) == "Passed: [] | Cited: []"
+
+
+# ---------------------------------------------------------------------------
+# Hybrid branch fusion, collapse, rerank
+# ---------------------------------------------------------------------------
+
+
+def make_record(chunk_id, page="Page", section="Sec", tokens=100, **kw):
+    record = {
+        "row_id": kw.pop("row_id", 0),
+        "chunk_id": chunk_id,
+        "page_title": page,
+        "section_title": section,
+        "text": f"[Page: {page} | Section: {section}] body of {chunk_id}",
+        "token_count": tokens,
+        "url": kw.pop("url", ""),
+        "chunk_type": kw.pop("chunk_type", "prose"),
+    }
+    record.update(kw)
+    return record
+
+
+def test_fuse_branch_records_retains_branch_and_fused_ranks():
+    dense = [
+        make_record("a", page="A"),
+        make_record("b", page="B"),
+        make_record("a", page="A"),  # duplicate within one branch
+    ]
+    lexical = [make_record("b", page="B"), make_record("c", page="C")]
+    fused = fuse_branch_records(dense, lexical, config=RetrievalConfig(rrf_k=60))
+    assert [c.chunk_id for c in fused] == ["b", "a", "c"]
+    by_id = {c.chunk_id: c for c in fused}
+    assert (by_id["a"].dense_rank, by_id["a"].lexical_rank, by_id["a"].fused_rank) == (
+        1,
+        None,
+        2,
+    )
+    assert (by_id["b"].dense_rank, by_id["b"].lexical_rank, by_id["b"].fused_rank) == (
+        2,
+        1,
+        1,
+    )
+    assert (by_id["c"].dense_rank, by_id["c"].lexical_rank, by_id["c"].fused_rank) == (
+        None,
+        2,
+        3,
+    )
+    assert by_id["b"].source == "rrf"
+    assert by_id["b"].score == 1 / 62 + 1 / 61
+
+
+def test_candidate_from_record_handles_missing_optional_fields():
+    candidate = candidate_from_record({"chunk_id": "x", "page_title": "P"})
+    assert candidate.chunk_id == "x"
+    assert candidate.row_id == 0
+    assert candidate.token_count == 0
+    assert candidate.chunk_type == "prose"
+
+
+def test_collapse_by_page_keeps_order_and_page_quota():
+    candidates = [
+        make_candidate(0, page="A"),
+        make_candidate(1, page="A"),
+        make_candidate(2, page="A"),
+        make_candidate(3, page="B"),
+        make_candidate(4, page="B"),
+        make_candidate(5, page="B"),
+    ]
+    kept = collapse_by_page(candidates, max_per_page=2)
+    assert [c.row_id for c in kept] == [0, 1, 3, 4]
+
+
+def test_rerank_candidates_sorts_descending_and_breaks_ties_deterministically():
+    first = Candidate(
+        row_id=0,
+        page_title="A",
+        section_title="S",
+        text="t",
+        token_count=1,
+        chunk_id="a",
+        fused_rank=2,
+    )
+    second = Candidate(
+        row_id=1,
+        page_title="B",
+        section_title="S",
+        text="t",
+        token_count=1,
+        chunk_id="b",
+        fused_rank=1,
+    )
+    third = Candidate(
+        row_id=2,
+        page_title="C",
+        section_title="S",
+        text="t",
+        token_count=1,
+        chunk_id="c",
+        fused_rank=3,
+    )
+    reranked = rerank_candidates([first, second, third], [0.5, 0.9, 0.5])
+    assert [c.chunk_id for c in reranked] == ["b", "a", "c"]
+    assert [c.rerank_rank for c in reranked] == [1, 2, 3]
+    assert reranked[0].rerank_score == 0.9
+    assert reranked[0].source == "rerank"
+
+
+def test_rerank_candidates_validates_score_count():
+    candidate = make_candidate(0)
+    try:
+        rerank_candidates([candidate], [0.1, 0.2])
+    except ValueError as exc:
+        assert "same length" in str(exc)
+    else:
+        raise AssertionError("expected ValueError")

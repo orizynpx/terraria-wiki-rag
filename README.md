@@ -1,0 +1,122 @@
+# Terraria Official Wiki RAG
+
+A local, evaluation-driven RAG system over the official Terraria Wiki ZIM,
+sized for a Colab free T4 (15 GB VRAM). The serving stack is deliberately
+complete rather than a dense-only prototype:
+
+- **LanceDB** as the single embedded serving store: vectors, native BM25
+  full-text search, scalar metadata indexes, SQL-style filters, and versioned
+  snapshot archives.
+- **Qwen3-Embedding-0.6B** for normalized 1024-d dense retrieval.
+- **BM25 + RRF hybrid retrieval** over a metadata-rich chunk table, with
+  redirect/acronym aliases indexed into the lexical branch.
+- **Qwen3-Reranker-0.6B** cross-encoder reranking before context selection.
+- **Qwen3.5-9B** (Q4_K_M, llama.cpp) for grounded generation with `[n]`
+  citations and abstention/false-premise handling.
+- **Ragas** scoring offline on CPU with `gemini-3.5-flash-lite`, plus
+  deterministic retrieval, abstention, and citation metrics.
+
+## Pipeline
+
+| Stage | Notebook | Runtime | Output |
+| --- | --- | --- | --- |
+| Parse + chunk | `notebooks/01a_parse_zim_CPU.ipynb` | CPU | `chunks.parquet`, `aliases.parquet`, `parse_manifest.json` |
+| Embed + index | `notebooks/01b_embed_lancedb_T4.ipynb` | T4 | `lancedb.tar.gz`, `index_manifest.json` |
+| Retrieve + generate | `notebooks/02_rag_inference_T4.ipynb` | T4 | `runs/<run_id>/eval_results.json`, `retrieval_debug.json` |
+| Ragas eval | `notebooks/03_eval_ragas.ipynb` | CPU | `runs/<run_id>/ragas_scores.csv` |
+
+The Drive project root is `/content/drive/MyDrive/RAG/terraria-wiki-rag/`:
+
+```text
+data/raw/terraria.wiki.gg_en_all_full_2026-10.zim   # source corpus (read in place)
+data/processed/                                     # chunks.parquet, aliases.parquet,
+                                                    # parse_manifest.json, lancedb.tar.gz,
+                                                    # index_manifest.json
+runs/<run_id>/                                      # eval_results.json, retrieval_debug.json,
+                                                    # ragas_scores.csv, config.json
+notebooks/                                          # unused; notebook code lives in Git
+```
+
+The serving LanceDB dataset is built and queried on local disk under
+`/content/data/processed/lancedb/` for fast I/O, then archived to Drive as a
+single `.tar.gz` snapshot with a manifest. The `.zim` is never copied.
+
+## Repository layout
+
+```text
+notebooks/                 # Colab notebooks
+docs/
+  references.md            # architecture decisions mapped to papers
+eval/
+  golden_queries.json      # 40 fixed golden queries (25 easy + 15 hard)
+  README.md                # schema, retrieval stages, review checklist
+src/terraria_rag/
+  config.py                # paths, models, limits, retrieval settings
+  chunking.py              # HTML cleanup, sections, tables, chunk metadata
+  aliases.py               # redirects, acronyms, query expansion, lexical text
+  index.py                 # LanceDB schema/index/search/snapshot helpers
+  retrieval.py             # RRF, branch fusion, page cap, rerank merge, contexts
+  rerank.py                # Qwen3-Reranker-0.6B wrapper
+  prompts.py               # grounded citation/abstention prompts
+  citations.py             # [n] extraction, validation, Markdown sources
+  evaluation.py            # first-relevant rank, hit@k, MRR
+tests/                     # CPU-only pytest suite with fixture HTML
+pyproject.toml             # package metadata + pinned cpu / t4 / dev extras
+```
+
+Dependencies are pinned in `pyproject.toml` extras (`cpu`, `t4`, `dev`).
+Base dependencies are only what the importable package needs; `torch` is
+deliberately not pinned so Colab's build stays intact. Install the extra for
+the runtime you are on:
+
+```bash
+pip install -e ".[cpu]"   # parse + Ragas, CPU runtime
+pip install -e ".[t4]"    # embedding + LanceDB + rerank + inference, T4 runtime
+```
+
+## Local development
+
+The package requires Python >= 3.11; target Python 3.13 to match the Colab
+runtime. The unit tests include LanceDB integration tests through the `dev`
+extra:
+
+```bash
+uv venv --python 3.13 .venv
+uv pip install --python .venv/bin/python -e '.[dev]'
+.venv/bin/python -m pytest
+```
+
+## Build status
+
+- [x] **Architecture baseline** — package scaffolding, metadata-rich chunking,
+  alias/redirect helpers, LanceDB schema/search/snapshot helpers, hybrid
+  retrieval and reranking helpers, prompts, citations, 40-query golden set,
+  eval docs, Drive layout + dependency consolidation
+- [ ] **Phase 1** — inspect ZIM pages, validate golden pages against the corpus,
+  run full parse (`01a`)
+- [ ] **Phase 2** — embed and build the LanceDB snapshot (`01b`)
+- [ ] **Phase 3** — hybrid retrieval + rerank + generation (`02`)
+- [ ] **Phase 4** — Ragas and retrieval/abstention evaluation (`03`)
+
+## Key contracts
+
+- `chunks.parquet` columns: `row_id` (int, contiguous `0..N-1`), `chunk_id`
+  (stable content-derived string), `page_title`, `namespace` (`main`/`guide`),
+  `section_title`, `section_path`, `chunk_type` (`prose`/`table`/`mixed`),
+  `chunk_index`, `url`, `text` (starts with `[Page: X | Section: Y]`),
+  `token_count` (computed after the header is prepended), `char_count`,
+  `content_hash`, `aliases`, `lexical_text`, `source_path`, `snapshot`.
+- `aliases.parquet` columns: `alias`, `normalized`, `canonical_title`, `kind`,
+  `in_scope`. Out-of-scope redirects such as `Tizona → Legacy:Tizona` are kept
+  with `in_scope=False` for abstention diagnostics.
+- Corpus scope: mainspace + `Guide:` only; `File:`, `Category:`, `Template:`,
+  `Legacy:` and other namespaces are excluded. `History`, `Trivia`,
+  `References`, `Gallery`, `Quotes`, `See also`, `External links`, navigation,
+  and footnotes sections are dropped; infobox/stat/recipe tables are kept.
+- LanceDB serving table: all chunk metadata plus `vector[1024]`; native BM25
+  FTS on `lexical_text`; scalar indexes on `namespace`, `chunk_type`,
+  `snapshot`, `page_title`, and `token_count`.
+- Retrieval: filtered dense top-50 + filtered BM25 top-50 → RRF (`k=60`) →
+  max 2 chunks/page → rerank up to 30 candidates → select max 5 chunks and
+  4,000 tokens of context. Uncited or out-of-range `[n]` markers are ignored.
+- Evaluation inputs/outputs are versioned per run; see `eval/README.md`.

@@ -1,0 +1,370 @@
+[
+  {
+    "id": "q01",
+    "category": "simple",
+    "difficulty": "easy",
+    "question": "What is the maximum health a player can reach in Terraria?",
+    "expected_pages": ["Health", "Life Fruit", "Life Crystal", "Lifeforce Potion"],
+    "ground_truth": "A player's maximum health is 600 HP: Life Crystals raise it to 400 and Life Fruits raise it to 500, with Lifeforce Potion temporarily boosting it to 600.",
+    "answerable": true
+  },
+  {
+    "id": "q02",
+    "category": "stat_table",
+    "difficulty": "easy",
+    "question": "How much total defense does Molten armor provide?",
+    "expected_pages": ["Molten armor"],
+    "ground_truth": "Molten armor provides 25 defense in total (Molten Helmet 8, Molten Breastplate 9, Molten Greaves 8).",
+    "answerable": true
+  },
+  {
+    "id": "q03",
+    "category": "stat_table",
+    "difficulty": "easy",
+    "question": "How much defense does the Ankh Shield give?",
+    "expected_pages": ["Ankh Shield"],
+    "ground_truth": "The Ankh Shield provides 5 defense.",
+    "answerable": true
+  },
+  {
+    "id": "q04",
+    "category": "stat_table",
+    "difficulty": "easy",
+    "question": "What is the drop rate of the Rod of Discord from Chaos Elementals?",
+    "expected_pages": ["Rod of Discord", "Chaos Elemental"],
+    "ground_truth": "Chaos Elementals drop the Rod of Discord with a 1/500 (0.2%) chance in normal mode, and 1/400 (0.25%) in Expert Mode.",
+    "answerable": true
+  },
+  {
+    "id": "q05",
+    "category": "stat_table",
+    "difficulty": "easy",
+    "question": "How much damage does the Zenith deal?",
+    "expected_pages": ["Zenith"],
+    "ground_truth": "The Zenith deals 190 melee damage.",
+    "answerable": true
+  },
+  {
+    "id": "q06",
+    "category": "recipe",
+    "difficulty": "easy",
+    "question": "What is needed to craft the Ankh Shield?",
+    "expected_pages": ["Ankh Shield", "Ankh Charm", "Obsidian Shield"],
+    "ground_truth": "The Ankh Shield is crafted at a Tinkerer's Workshop from an Ankh Charm and an Obsidian Shield.",
+    "answerable": true
+  },
+  {
+    "id": "q07",
+    "category": "recipe",
+    "difficulty": "easy",
+    "question": "How do you craft the Night's Edge?",
+    "expected_pages": ["Night's Edge", "Blade of Grass", "Volcano", "Muramasa", "Light's Bane", "Blood Butcherer"],
+    "ground_truth": "The Night's Edge is crafted at a Demon Altar or Crimson Altar from the Blade of Grass, Volcano, Muramasa, and either the Light's Bane or the Blood Butcherer.",
+    "answerable": true
+  },
+  {
+    "id": "q08",
+    "category": "recipe",
+    "difficulty": "easy",
+    "question": "What are the ingredients for the Terra Blade?",
+    "expected_pages": ["Terra Blade", "True Night's Edge", "True Excalibur", "Broken Hero Sword"],
+    "ground_truth": "The Terra Blade is crafted at a Mythril Anvil or Orichalcum Anvil from the True Night's Edge, True Excalibur, and a Broken Hero Sword.",
+    "answerable": true
+  },
+  {
+    "id": "q09",
+    "category": "recipe",
+    "difficulty": "easy",
+    "question": "How do you make Terraspark Boots?",
+    "expected_pages": ["Terraspark Boots", "Frostspark Boots", "Lava Waders"],
+    "ground_truth": "Terraspark Boots are crafted at a Tinkerer's Workshop by combining Frostspark Boots with Lava Waders.",
+    "answerable": true
+  },
+  {
+    "id": "q10",
+    "category": "recipe",
+    "difficulty": "easy",
+    "question": "How is the Cell Phone crafted?",
+    "expected_pages": ["Cell Phone", "PDA", "Magic Mirror"],
+    "ground_truth": "The Cell Phone is crafted at a Tinkerer's Workshop from a PDA and a Magic Mirror or Ice Mirror.",
+    "answerable": true
+  },
+  {
+    "id": "q11",
+    "category": "recipe",
+    "difficulty": "easy",
+    "question": "What is required to craft the Shellphone?",
+    "expected_pages": ["Shellphone", "Cell Phone", "Magic Conch", "Demon Conch"],
+    "ground_truth": "The Shellphone is crafted at a Tinkerer's Workshop from a Cell Phone, a Magic Conch, and a Demon Conch.",
+    "answerable": true
+  },
+  {
+    "id": "q12",
+    "category": "recipe",
+    "difficulty": "easy",
+    "question": "What materials are needed to make a Bed?",
+    "expected_pages": ["Bed", "Silk", "Sawmill"],
+    "ground_truth": "A Bed is crafted at a Sawmill from 5 Silk and 15 Wood.",
+    "answerable": true
+  },
+  {
+    "id": "q13",
+    "category": "simple",
+    "difficulty": "easy",
+    "question": "What does a room need to count as valid NPC housing?",
+    "expected_pages": ["House", "NPCs"],
+    "ground_truth": "A valid house must be an enclosed room with background walls, an entrance such as a door or platform, a light source, a flat surface item such as a table, a comfort item such as a chair, and enough space for an NPC.",
+    "answerable": true,
+    "notes": "Confirm the exact minimum-size wording against the House page during Phase 1."
+  },
+  {
+    "id": "q14",
+    "category": "multi_hop",
+    "difficulty": "easy",
+    "question": "Which boss must be defeated before the Steampunker NPC can move in?",
+    "expected_pages": ["Steampunker", "Mechanical bosses"],
+    "ground_truth": "The Steampunker becomes available after any one of the mechanical bosses has been defeated (The Destroyer, The Twins, or Skeletron Prime).",
+    "answerable": true,
+    "notes": "Validate the 'Mechanical bosses' page title against the ZIM article list."
+  },
+  {
+    "id": "q15",
+    "category": "multi_hop",
+    "difficulty": "easy",
+    "question": "Which boss unlocks the Clothier NPC?",
+    "expected_pages": ["Clothier", "Skeletron"],
+    "ground_truth": "Defeating Skeletron allows the Clothier NPC to move in.",
+    "answerable": true
+  },
+  {
+    "id": "q16",
+    "category": "multi_hop",
+    "difficulty": "easy",
+    "question": "What must happen before the Moon Lord can be summoned?",
+    "expected_pages": ["Moon Lord", "Celestial Sigil", "Celestial Pillars"],
+    "ground_truth": "The player must defeat the Lunatic Cultist and then the four Celestial Pillars; the Moon Lord then spawns, or can be summoned directly with a Celestial Sigil.",
+    "answerable": true
+  },
+  {
+    "id": "q17",
+    "category": "simple",
+    "difficulty": "easy",
+    "question": "How many Celestial Pillars are there and what are they called?",
+    "expected_pages": ["Celestial Pillars", "Solar Pillar", "Vortex Pillar", "Nebula Pillar", "Stardust Pillar"],
+    "ground_truth": "There are four Celestial Pillars: the Solar Pillar, Vortex Pillar, Nebula Pillar, and Stardust Pillar.",
+    "answerable": true
+  },
+  {
+    "id": "q18",
+    "category": "alias",
+    "difficulty": "easy",
+    "question": "How do I summon wof?",
+    "expected_pages": ["Wall of Flesh", "Guide Voodoo Doll", "Underworld"],
+    "ground_truth": "Throw a Guide Voodoo Doll into lava in the Underworld; this kills the Guide and summons the Wall of Flesh.",
+    "answerable": true
+  },
+  {
+    "id": "q19",
+    "category": "alias",
+    "difficulty": "easy",
+    "question": "How do I summon eol?",
+    "expected_pages": ["Empress of Light", "Prismatic Lacewing", "Hallow"],
+    "ground_truth": "Kill a Prismatic Lacewing at night in the Hallow to summon the Empress of Light.",
+    "answerable": true
+  },
+  {
+    "id": "q20",
+    "category": "alias",
+    "difficulty": "easy",
+    "question": "What is the sdmg and where does it drop?",
+    "expected_pages": ["S.D.M.G.", "Moon Lord"],
+    "ground_truth": "S.D.M.G. (Space Dolphin Machine Gun) is a post-Moon Lord ranged weapon dropped by the Moon Lord.",
+    "answerable": true
+  },
+  {
+    "id": "q21",
+    "category": "guide",
+    "difficulty": "easy",
+    "question": "What is the recommended strategy for fighting the Wall of Flesh?",
+    "expected_pages": ["Guide:Wall of Flesh strategies", "Wall of Flesh"],
+    "ground_truth": "Build a long horizontal bridge across the Underworld, keep moving to stay ahead of the Wall of Flesh and its Hungry, and attack from range with ranged or magic weapons.",
+    "answerable": true,
+    "notes": "Validate the guide page title (expected 'Guide:Wall of Flesh strategies')."
+  },
+  {
+    "id": "q22",
+    "category": "guide",
+    "difficulty": "easy",
+    "question": "What triggers the start of Hardmode in Terraria's progression?",
+    "expected_pages": ["Guide:Game progression", "Hardmode", "Wall of Flesh"],
+    "ground_truth": "Hardmode begins after defeating the Wall of Flesh.",
+    "answerable": true
+  },
+  {
+    "id": "q23",
+    "category": "version",
+    "difficulty": "easy",
+    "question": "Which update introduced the Zenith?",
+    "expected_pages": ["Zenith", "1.4.0.1"],
+    "ground_truth": "The Zenith was introduced in the 1.4.0.1 update.",
+    "answerable": true,
+    "notes": "Validate the version-history page title ('1.4.0.1') against the ZIM."
+  },
+  {
+    "id": "q24",
+    "category": "unanswerable",
+    "difficulty": "easy",
+    "question": "How do you craft the Diamond Pickaxe in Terraria?",
+    "expected_pages": [],
+    "ground_truth": "Terraria has no Diamond Pickaxe; that item belongs to Minecraft and the answer is outside the wiki corpus.",
+    "answerable": false
+  },
+  {
+    "id": "q25",
+    "category": "unanswerable",
+    "difficulty": "easy",
+    "question": "What is the best armor set in Terraria 2?",
+    "expected_pages": [],
+    "ground_truth": "Terraria 2 has not been released, so there is no armor set to recommend; the question is outside the Terraria wiki corpus.",
+    "answerable": false
+  },
+  {
+    "id": "q26",
+    "category": "paraphrase",
+    "difficulty": "hard",
+    "question": "What enemy drops the sword shard needed to craft the Terra Blade?",
+    "expected_pages": ["Broken Hero Sword", "Mothron"],
+    "ground_truth": "The Broken Hero Sword is dropped by Mothron during a Solar Eclipse, with a 25% chance (43.75% in Expert Mode).",
+    "answerable": true
+  },
+  {
+    "id": "q27",
+    "category": "paraphrase",
+    "difficulty": "hard",
+    "question": "What item teleports you to the cursor, and what penalty does repeated use cause?",
+    "expected_pages": ["Rod of Discord"],
+    "ground_truth": "The Rod of Discord teleports the player to the cursor and inflicts Chaos State for 6 seconds; using it again while Chaos State is active costs health equal to 1/7 of the player's maximum health.",
+    "answerable": true,
+    "notes": "Chaos State redirects to Rod of Discord; it has no separate corpus page."
+  },
+  {
+    "id": "q28",
+    "category": "compare_table",
+    "difficulty": "hard",
+    "question": "Which has higher base damage, the Terra Blade or the Influx Waver, and by how much?",
+    "expected_pages": ["Terra Blade", "Influx Waver"],
+    "ground_truth": "The Influx Waver has 100 base damage versus the Terra Blade's 85, so it deals 15 more.",
+    "answerable": true
+  },
+  {
+    "id": "q29",
+    "category": "compare_table",
+    "difficulty": "hard",
+    "question": "How much more defense does the Paladin's Shield provide than the Ankh Shield?",
+    "expected_pages": ["Paladin's Shield", "Ankh Shield"],
+    "ground_truth": "The Paladin's Shield provides 6 defense and the Ankh Shield provides 5, so the Paladin's Shield gives 1 more defense.",
+    "answerable": true
+  },
+  {
+    "id": "q30",
+    "category": "recipe_chain",
+    "difficulty": "hard",
+    "question": "How many different swords must be combined at an anvil to craft the Zenith?",
+    "expected_pages": ["Zenith"],
+    "ground_truth": "Ten different swords are combined at a Mythril Anvil or Orichalcum Anvil to craft the Zenith.",
+    "answerable": true,
+    "notes": "The direct recipe has 10 sword ingredients; the full crafting tree uses 22 base items."
+  },
+  {
+    "id": "q31",
+    "category": "recipe_chain",
+    "difficulty": "hard",
+    "question": "What raw materials are needed for a full set of Molten armor, starting from ore?",
+    "expected_pages": ["Molten armor", "Hellstone Bar"],
+    "ground_truth": "A full Molten armor set requires 45 Hellstone Bars, which take 135 Hellstone and 45 Obsidian; the bars are smelted at a Hellforge.",
+    "answerable": true
+  },
+  {
+    "id": "q32",
+    "category": "multi_hop",
+    "difficulty": "hard",
+    "question": "What must be thrown into lava in the Underworld to summon the Wall of Flesh, and what enemy drops it?",
+    "expected_pages": ["Guide Voodoo Doll", "Voodoo Demon", "Wall of Flesh"],
+    "ground_truth": "A Guide Voodoo Doll, dropped guaranteed by Voodoo Demons in the Underworld, must be thrown into lava there to summon the Wall of Flesh.",
+    "answerable": true
+  },
+  {
+    "id": "q33",
+    "category": "multi_hop",
+    "difficulty": "hard",
+    "question": "What do I need to fish up to summon Duke Fishron, and where does it come from?",
+    "expected_pages": ["Truffle Worm", "Duke Fishron"],
+    "ground_truth": "A Truffle Worm, caught in the underground Glowing Mushroom biome, is used as bait in the Ocean to summon Duke Fishron.",
+    "answerable": true
+  },
+  {
+    "id": "q34",
+    "category": "false_premise",
+    "difficulty": "hard",
+    "question": "How do you craft the S.D.M.G.?",
+    "expected_pages": ["S.D.M.G.", "Moon Lord"],
+    "ground_truth": "The S.D.M.G. cannot be crafted; it has a 1/5 chance to drop from the Moon Lord.",
+    "answerable": false
+  },
+  {
+    "id": "q35",
+    "category": "false_premise",
+    "difficulty": "hard",
+    "question": "What is the Rod of Discord's drop rate from the Wall of Flesh?",
+    "expected_pages": ["Rod of Discord", "Chaos Elemental", "Wall of Flesh"],
+    "ground_truth": "The Wall of Flesh does not drop the Rod of Discord; Chaos Elementals drop it with a 1/500 chance (1/400 in Expert Mode).",
+    "answerable": false
+  },
+  {
+    "id": "q36",
+    "category": "out_of_scope",
+    "difficulty": "hard",
+    "question": "How do you craft the Tizona?",
+    "expected_pages": [],
+    "ground_truth": "The Tizona is an Old-gen console/3DS-exclusive weapon (Legacy:Tizona), outside the v1 corpus; there is no current-version recipe.",
+    "answerable": false,
+    "notes": "Tizona redirects to Legacy:Tizona, which is excluded from the corpus."
+  },
+  {
+    "id": "q37",
+    "category": "version",
+    "difficulty": "hard",
+    "question": "Which update increased the Ankh Shield's defense from 4 to 5?",
+    "expected_pages": ["1.4.5.7"],
+    "ground_truth": "Desktop 1.4.5.7 increased the Ankh Shield's defense from 4 to 5.",
+    "answerable": true,
+    "notes": "Fact lives in the 1.4.5.7 Balance changes > Equipment section; Ankh Shield's History section is dropped."
+  },
+  {
+    "id": "q38",
+    "category": "alias",
+    "difficulty": "hard",
+    "question": "How do I summon EoW?",
+    "expected_pages": ["Eater of Worlds", "Worm Food"],
+    "ground_truth": "Use Worm Food in the Corruption or Underground Corruption, or destroy every third Shadow Orb.",
+    "answerable": true
+  },
+  {
+    "id": "q39",
+    "category": "stat_table",
+    "difficulty": "hard",
+    "question": "What is the maximum mana capacity a player can reach?",
+    "expected_pages": ["Mana", "Mana Crystal"],
+    "ground_truth": "Maximum mana is capped at 400; 9 Mana Crystals give a permanent 200, and armor, accessories, and modifiers can raise it to the 400 cap.",
+    "answerable": true
+  },
+  {
+    "id": "q40",
+    "category": "near_duplicate",
+    "difficulty": "hard",
+    "question": "How much more base damage does the True Night's Edge deal than the Night's Edge?",
+    "expected_pages": ["True Night's Edge", "Night's Edge"],
+    "ground_truth": "The True Night's Edge deals 70 base damage versus the Night's Edge's 40, so 30 more.",
+    "answerable": true
+  }
+]

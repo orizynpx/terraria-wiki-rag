@@ -1,0 +1,56 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "terraria-rag"
+version = "0.1.0"
+description = "Terraria Official Wiki RAG on a Colab T4"
+# Colab's default runtime is Python 3.13; the dependencies below require >=3.11.
+requires-python = ">=3.11"
+dependencies = [
+    "beautifulsoup4==4.15.0",
+    "lxml==6.2.1",
+]
+
+[project.optional-dependencies]
+# Parse the ZIM and run Ragas offline (Colab CPU runtime).
+cpu = [
+    "libzim==4.1.0",
+    "pyarrow==26.0.1",
+    "pandas==3.1.2",
+    "tqdm==4.70.2",
+    "transformers==5.27.1",
+    "tokenizers==1.0.0",
+    "datasets==5.2.0",
+    "ragas==0.4.4",
+    "google-genai==3.11.1",
+    "ipython==9.19.1",
+]
+# Embed once and serve inference (Colab T4 runtime). torch stays Colab's build.
+t4 = [
+    "pyarrow==26.0.1",
+    "pandas==3.1.2",
+    "tqdm==4.70.2",
+    "transformers==5.27.1",
+    "tokenizers==1.0.0",
+    "sentence-transformers==6.3.0",
+    "lancedb==0.42.1",
+    "pylance==15.0.0",
+    "huggingface-hub==2.8.0",
+    "ipython==9.19.1",
+]
+dev = [
+    "pytest==9.2.0",
+    "pyarrow==26.0.1",
+    "lancedb==0.42.1",
+    "pylance==15.0.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+addopts = "-q"
