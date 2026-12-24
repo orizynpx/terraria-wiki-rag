@@ -173,6 +173,10 @@ EMBEDDING_MODEL_ID = "Qwen/Qwen3-Embedding-0.6B"
 # Pin the Hugging Face revision the index was built with; see index_manifest.json.
 EMBEDDING_MODEL_REVISION = "main"
 EMBEDDING_DIM = 1024
+# Chunk bodies are <= 1000 tokens (tables) plus the short header; cap the
+# encoder sequence length generously (table estimation can overshoot slightly)
+# so a malformed/large input cannot OOM the T4.
+EMBEDDING_MAX_LENGTH = 2048
 
 # Query-side instruction for Qwen3-Embedding. Keep identical across runs.
 QUERY_INSTRUCTION = (

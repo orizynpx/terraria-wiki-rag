@@ -19,7 +19,13 @@ def test_format_query_for_embedding_uses_instruction_prefix():
 
 def test_embedder_documents_and_query_are_normalized():
     model = FakeEmbeddingModel()
-    embedder = Qwen3Embedder(model=model, instruction="Find Terraria passages")
+    model.max_seq_length = 32768
+    embedder = Qwen3Embedder(
+        model=model,
+        instruction="Find Terraria passages",
+        max_length=1024,
+    )
+    assert model.max_seq_length == 1024
     docs = embedder.encode_documents(["doc a", "doc b"], batch_size=2, show_progress_bar=False)
     assert docs == [[1.0, 0.0], [1.0, 0.0]]
     texts, kwargs = model.calls[0]

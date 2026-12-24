@@ -7,6 +7,7 @@ from terraria_rag.chunking import (
     ChunkingConfig,
     Section,
     _merge_stub_sections,
+    _split_block_segments,
     _split_into_bodies,
     assign_row_ids,
     build_url,
@@ -80,6 +81,9 @@ def test_build_url(raw, expected):
         ("A/Zenith", True),
         ("Guide:Class_setups", True),
         ("A/Guide:Class_setups", True),
+        ("Bestiary/ja", False),
+        ("Accessories/row", False),
+        ("Boss/Strategies", False),
         ("Legacy:Tizona", False),
         ("A/Legacy:Tizona", False),
         ("File:Zenith.png", False),
@@ -371,3 +375,12 @@ def test_chunk_type_distinguishes_table_prose_and_mixed():
     assert by_section["Only table"] == "table"
     assert by_section["Only prose"] == "prose"
     assert by_section["Both"] == "mixed"
+
+
+def test_oversized_single_block_is_split_before_chunking():
+    big = "word " * 50
+    config = ChunkingConfig(min_tokens=5, max_tokens=10, stub_section_tokens=0)
+    segments = _split_block_segments([Block(big.strip(), kind="prose")], word_count, config)
+    assert len(segments) > 1
+    assert all(len(body.split()) <= 10 for body, _ in segments)
+    assert all(kind == "prose" for _, kind in segments)

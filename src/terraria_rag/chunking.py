@@ -118,6 +118,11 @@ def is_in_scope_path(path: str) -> bool:
         return False
     if _MEDIA_EXT_RE.search(title):
         return False
+    # Translation, generated-template, and other wiki subpages contain slash
+    # titles (e.g. ``Bestiary/ja``, ``Accessories/row``). They are not part of
+    # the English article corpus and can be extremely large.
+    if "/" in title:
+        return False
     if ":" in title:
         namespace = title.split(":", 1)[0].strip()
         if namespace in NAMESPACE_DENYLIST:
@@ -511,12 +516,79 @@ def _merge_stub_sections(
     return result
 
 
+def _split_text_by_words(
+    text: str,
+    count_tokens: TokenCounter,
+    max_tokens: int,
+) -> list[str]:
+    """Greedily split one long line into whitespace-preserving token-ish pieces."""
+    pieces: list[str] = []
+    buf: list[str] = []
+    buf_tokens = 0
+    for word in text.split():
+        word_tokens = max(1, count_tokens(word))
+        if buf and buf_tokens + word_tokens + 1 > max_tokens:
+            pieces.append(" ".join(buf))
+            buf = []
+            buf_tokens = 0
+        if word_tokens > max_tokens:
+            # Extremely long unbroken token: split conservatively by chars.
+            chunk_size = max(1, max_tokens)
+            if buf:
+                pieces.append(" ".join(buf))
+                buf = []
+                buf_tokens = 0
+            for start in range(0, len(word), chunk_size):
+                piece = word[start : start + chunk_size]
+                if piece:
+                    pieces.append(piece)
+            continue
+        buf.append(word)
+        buf_tokens += word_tokens + 1
+    if buf:
+        pieces.append(" ".join(buf))
+    return pieces
+
+
+def _split_oversized_block(
+    block: Block,
+    count_tokens: TokenCounter,
+    *,
+    max_tokens: int,
+) -> list[Block]:
+    """Split a single oversized prose/list/table block before chunk assembly."""
+    if max_tokens <= 0 or count_tokens(block.text) <= max_tokens:
+        return [block]
+    pieces: list[str] = []
+    for line in block.text.splitlines() or [block.text]:
+        if not line.strip():
+            continue
+        if count_tokens(line) <= max_tokens:
+            pieces.append(line)
+        else:
+            pieces.extend(_split_text_by_words(line, count_tokens, max_tokens))
+    return [Block(text=piece, kind=block.kind) for piece in pieces if piece.strip()]
+
+
 def _split_block_segments(
     blocks: Sequence[Block],
     count_tokens: TokenCounter,
     config: ChunkingConfig,
 ) -> list[tuple[str, str]]:
     """Split blocks into ``(body, chunk_type)`` segments in rank order."""
+    expanded_blocks: list[Block] = []
+    for block in blocks:
+        if block.kind == "table":
+            # Table blocks are already split by ``_table_blocks`` with header
+            # rows repeated; do not break them apart line-by-line here.
+            expanded_blocks.append(block)
+        else:
+            expanded_blocks.extend(
+                _split_oversized_block(
+                    block, count_tokens, max_tokens=config.max_tokens
+                )
+            )
+
     segments: list[tuple[str, str]] = []
     buf: list[str] = []
     buf_kinds: list[str] = []
@@ -531,7 +603,7 @@ def _split_block_segments(
         buf_kinds = []
         buf_tokens = 0
 
-    for block in blocks:
+    for block in expanded_blocks:
         text = block.text.strip()
         if not text:
             continue

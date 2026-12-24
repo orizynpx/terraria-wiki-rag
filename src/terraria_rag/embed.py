@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from .config import (
+    EMBEDDING_MAX_LENGTH,
     EMBEDDING_MODEL_ID,
     EMBEDDING_MODEL_REVISION,
     QUERY_INSTRUCTION,
@@ -28,7 +29,8 @@ class Qwen3Embedder:
         *,
         revision: str = EMBEDDING_MODEL_REVISION,
         instruction: str = QUERY_INSTRUCTION,
-        batch_size: int = 64,
+        batch_size: int = 32,
+        max_length: int = EMBEDDING_MAX_LENGTH,
         device: str | None = None,
         model=None,
     ) -> None:
@@ -36,6 +38,7 @@ class Qwen3Embedder:
         self.revision = revision
         self.instruction = instruction
         self.batch_size = batch_size
+        self.max_length = max_length
         if model is not None:
             self._model = model
         else:
@@ -45,6 +48,8 @@ class Qwen3Embedder:
             if revision and revision != "main":
                 kwargs["revision"] = revision
             self._model = SentenceTransformer(model_id, **kwargs)
+        if hasattr(self._model, "max_seq_length"):
+            self._model.max_seq_length = max_length
 
     def _encode(
         self,
