@@ -1,4 +1,9 @@
-from terraria_rag.prompts import SYSTEM_PROMPT, build_messages, build_user_prompt
+from terraria_rag.prompts import (
+    SYSTEM_PROMPT,
+    build_messages,
+    build_user_prompt,
+    out_of_scope_abstention,
+)
 
 
 def test_user_prompt_contains_sources_and_question():
@@ -29,3 +34,11 @@ def test_build_messages_has_system_and_user_roles():
     assert "Question?" in messages[1]["content"]
     assert "false premise" in SYSTEM_PROMPT.lower()
     assert "Never invent citations" in SYSTEM_PROMPT
+    assert "Scope note" in SYSTEM_PROMPT
+
+
+def test_out_of_scope_abstention_is_deterministic():
+    assert out_of_scope_abstention([]) is None
+    message = out_of_scope_abstention(["Legacy:Tizona"])
+    assert "Legacy:Tizona" in message
+    assert "cannot answer" in message.lower()

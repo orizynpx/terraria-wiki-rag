@@ -48,3 +48,20 @@ def build_messages(
             "content": build_user_prompt(question, contexts, scope_note=scope_note),
         },
     ]
+
+
+def out_of_scope_abstention(targets: Sequence[str]) -> str | None:
+    """Deterministic abstention when a query term redirects out of scope.
+
+    Small local generators may still reconstruct an answer from incidental
+    mentions of an excluded term elsewhere in the corpus; this guard ensures
+    legacy/Old-gen-only requests abstain consistently.
+    """
+    if not targets:
+        return None
+    target_list = ", ".join(f'"{target}"' for target in targets)
+    return (
+        f"The requested subject maps to out-of-scope wiki content ({target_list}), "
+        "which is excluded from the indexed Terraria Official Wiki corpus. "
+        "I cannot answer this question from the available sources."
+    )
