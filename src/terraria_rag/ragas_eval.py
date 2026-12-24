@@ -86,15 +86,39 @@ async def _score_metric(name: str, metric, row: Mapping):
     raise ValueError(f"unknown Ragas metric name: {name}")
 
 
+def _is_retryable_error(exc: Exception) -> bool:
+    message = str(exc).upper()
+    return any(
+        marker in message
+        for marker in ("429", "RESOURCE_EXHAUSTED", "503", "UNAVAILABLE", "RATE LIMIT")
+    )
+
+
 async def score_ragas_rows_async(
     rows: Sequence[Mapping],
     metrics: Mapping,
     *,
-    concurrency: int = 2,
+    concurrency: int = 1,
+    min_interval_seconds: float = 0.0,
+    max_retries: int = 3,
+    retry_delay_seconds: float = 30.0,
     raise_exceptions: bool = False,
 ) -> list[dict]:
-    """Score rows with the supplied metric objects."""
+    """Score rows with the supplied metric objects, throttling and retrying."""
     semaphore = asyncio.Semaphore(max(1, concurrency))
+    interval_lock = asyncio.Lock()
+    last_call_started = 0.0
+
+    async def throttle() -> None:
+        nonlocal last_call_started
+        if min_interval_seconds <= 0:
+            return
+        async with interval_lock:
+            loop = asyncio.get_running_loop()
+            wait = last_call_started + min_interval_seconds - loop.time()
+            if wait > 0:
+                await asyncio.sleep(wait)
+            last_call_started = loop.time()
 
     async def score_row(row: Mapping) -> dict:
         scored = {
@@ -103,15 +127,24 @@ async def score_ragas_rows_async(
         }
         for name, metric in metrics.items():
             async with semaphore:
-                try:
-                    result = await _score_metric(name, metric, row)
-                    value = float(result.value)
-                    scored[name] = value if not math.isnan(value) else float("nan")
-                except Exception as exc:
-                    if raise_exceptions:
-                        raise
-                    scored[name] = float("nan")
-                    scored[f"{name}_error"] = f"{type(exc).__name__}: {exc}"
+                for attempt in range(max_retries + 1):
+                    try:
+                        await throttle()
+                        result = await _score_metric(name, metric, row)
+                        value = float(result.value)
+                        scored[name] = value if not math.isnan(value) else float("nan")
+                        break
+                    except Exception as exc:
+                        retryable = _is_retryable_error(exc)
+                        if retryable and attempt < max_retries:
+                            delay = retry_delay_seconds * (attempt + 1)
+                            await asyncio.sleep(delay)
+                            continue
+                        if raise_exceptions:
+                            raise
+                        scored[name] = float("nan")
+                        scored[f"{name}_error"] = f"{type(exc).__name__}: {exc}"
+                        break
         return scored
 
     return list(await asyncio.gather(*(score_row(row) for row in rows)))
@@ -123,7 +156,10 @@ def run_ragas_evaluation(
     api_key: str,
     model: str = JUDGE_MODEL,
     answerable_only: bool = True,
-    concurrency: int = 2,
+    concurrency: int = 1,
+    min_interval_seconds: float = 5.0,
+    max_retries: int = 3,
+    retry_delay_seconds: float = 30.0,
     raise_exceptions: bool = False,
 ) -> list[dict]:
     """Run the Ragas metrics on inference results in a fresh event loop."""
@@ -143,6 +179,9 @@ def run_ragas_evaluation(
             rows,
             metrics,
             concurrency=concurrency,
+            min_interval_seconds=min_interval_seconds,
+            max_retries=max_retries,
+            retry_delay_seconds=retry_delay_seconds,
             raise_exceptions=raise_exceptions,
         )
     )

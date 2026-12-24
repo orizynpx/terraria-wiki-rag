@@ -24,6 +24,7 @@ cpu = [
     "datasets==5.2.0",
     "ragas==0.4.4",
     "google-genai==3.11.1",
+    "jsonref==1.1.0",
 ]
 # Embed once and serve inference (Colab T4 runtime). torch stays Colab's build.
 # pandas and ipython come from the Colab image; pinning them conflicts with the

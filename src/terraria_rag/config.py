@@ -208,8 +208,9 @@ LLM_MAX_TOKENS = 1024
 JUDGE_MODEL = "gemini-3.5-flash-lite"
 JUDGE_EMBEDDING_MODEL = "gemini-embedding-001"
 
-# Colab secret name for the Gemini API key.
-GOOGLE_API_KEY_SECRET = "GOOGLE_API_KEY"
+# Colab secret names checked for the Gemini API key (new name first).
+GOOGLE_API_KEY_SECRET = "GEMINI_API_KEY"
+GOOGLE_API_KEY_SECRET_NAMES = ("GEMINI_API_KEY", "GOOGLE_API_KEY")
 
 # ---------------------------------------------------------------------------
 # Evaluation
@@ -221,6 +222,11 @@ class EvalConfig:
     recall_at_k: int = 20
     run_config_max_workers: int = 2
     run_config_timeout_s: int = 180
+    # Gemini free tier allows ~15 requests/minute for flash-lite.
+    ragas_concurrency: int = 1
+    ragas_min_interval_seconds: float = 5.0
+    ragas_retry_delay_seconds: float = 30.0
+    ragas_max_retries: int = 3
 
 
 EVAL = EvalConfig()
