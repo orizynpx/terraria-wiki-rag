@@ -18,12 +18,17 @@ complete rather than a dense-only prototype:
 
 ## Pipeline
 
-| Stage | Notebook | Runtime | Output |
-| --- | --- | --- | --- |
-| Parse + chunk | `notebooks/01a_parse_zim_CPU.ipynb` | CPU | `chunks.parquet`, `aliases.parquet`, `parse_manifest.json` |
-| Embed + index | `notebooks/01b_embed_lancedb_T4.ipynb` | T4 | `lancedb.tar.gz`, `index_manifest.json` |
-| Retrieve + generate | `notebooks/02_rag_inference_T4.ipynb` | T4 | `runs/<run_id>/eval_results.json`, `retrieval_debug.json` |
-| Ragas eval | `notebooks/03_eval_ragas.ipynb` | CPU | `runs/<run_id>/ragas_scores.csv` |
+Everything runs top-to-bottom in one Colab notebook on a T4 runtime:
+`notebooks/terraria_rag_colab.ipynb`.
+
+| Stage | Output |
+| --- | --- |
+| Inspect + validate golden pages | ZIM scan summary, missing-page assertion |
+| Parse + chunk + aliases | `chunks.parquet`, `aliases.parquet`, `parse_manifest.json` |
+| Embed + build LanceDB | `lancedb.tar.gz`, `index_manifest.json` |
+| Retrieve + rerank (40 queries) | `retrieval_results.json`, `retrieval_debug.json` |
+| Generate cited answers | `eval_results.json` |
+| Summary + Ragas | `ragas_scores.csv`, per-tier retrieval metrics |
 
 The Drive project root is `/content/drive/MyDrive/RAG/terraria-wiki-rag/`:
 
@@ -44,7 +49,8 @@ single `.tar.gz` snapshot with a manifest. The `.zim` is never copied.
 ## Repository layout
 
 ```text
-notebooks/                 # Colab notebooks
+notebooks/
+  terraria_rag_colab.ipynb # single Colab notebook: parse → index → RAG → eval
 docs/
   references.md            # architecture decisions mapped to papers
 eval/
@@ -90,13 +96,15 @@ uv pip install --python .venv/bin/python -e '.[dev]'
 
 - [x] **Architecture baseline** — package scaffolding, metadata-rich chunking,
   alias/redirect helpers, LanceDB schema/search/snapshot helpers, hybrid
-  retrieval and reranking helpers, prompts, citations, 40-query golden set,
-  eval docs, Drive layout + dependency consolidation
-- [ ] **Phase 1** — inspect ZIM pages, validate golden pages against the corpus,
-  run full parse (`01a`)
-- [ ] **Phase 2** — embed and build the LanceDB snapshot (`01b`)
-- [ ] **Phase 3** — hybrid retrieval + rerank + generation (`02`)
-- [ ] **Phase 4** — Ragas and retrieval/abstention evaluation (`03`)
+  retrieval/rerank pipeline, prompts, citations, embedding and llama.cpp
+  wrappers, Ragas evaluation helpers, 40-query golden set, eval docs, Drive
+  layout + dependency consolidation
+- [x] **Single Colab notebook** — `notebooks/terraria_rag_colab.ipynb`
+  orchestrates parse → embed/index → retrieval → generation → evaluation
+- [ ] **Phase 1** — run the notebook on the ZIM, validate golden pages against
+  the corpus, and inspect parsed/indexed artifacts
+- [ ] **Phase 2** — run full inference + Ragas baseline and review per-tier and
+  per-category metrics
 
 ## Key contracts
 

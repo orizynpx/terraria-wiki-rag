@@ -51,7 +51,7 @@ only deliberately and note why.
 Of the 40 queries, 35 are answerable and 5 are `answerable: false`
 (`q24`, `q25`, `q34`, `q35`, `q36`).
 
-## Definition of a retrieval hit (retrieval check, `02_rag_inference_T4.ipynb`)
+## Definition of a retrieval hit (retrieval stage in `terraria_rag_colab.ipynb`)
 
 For each answerable query, record the first relevant rank at every retrieval
 stage (expected-page hit = any `expected_pages` title appears):
