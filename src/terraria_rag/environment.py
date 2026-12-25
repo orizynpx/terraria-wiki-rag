@@ -9,11 +9,15 @@ DEFAULT_ZIM_FILENAME = "terraria.wiki.gg_en_all_full_2026-10.zim"
 
 
 def detect_runtime() -> str:
-    """Return ``colab``, ``kaggle``, or ``local`` for the current process."""
-    if importlib.util.find_spec("google.colab") is not None and Path("/content").exists():
-        return "colab"
+    """Return ``colab``, ``kaggle``, or ``local`` for the current process.
+
+    Kaggle images can have ``google.colab`` installed and a ``/content``
+    directory, so ``/kaggle`` must win before checking the Colab markers.
+    """
     if Path("/kaggle").exists():
         return "kaggle"
+    if importlib.util.find_spec("google.colab") is not None and Path("/content").exists():
+        return "colab"
     return "local"
 
 

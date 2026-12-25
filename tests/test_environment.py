@@ -1,8 +1,41 @@
+from terraria_rag import environment
 from terraria_rag.environment import (
+    detect_runtime,
     find_kaggle_artifact_source,
     find_kaggle_zim,
     select_llama_cpp_wheel_tag,
 )
+
+
+def test_detect_runtime_prefers_kaggle_when_colab_markers_exist(monkeypatch):
+    existing = {"/kaggle", "/content"}
+
+    class FakePath:
+        def __init__(self, value):
+            self.value = str(value)
+
+        def exists(self):
+            return self.value in existing
+
+    monkeypatch.setattr(environment, "Path", FakePath)
+    monkeypatch.setattr(environment.importlib.util, "find_spec", lambda name: object())
+    assert detect_runtime() == "kaggle"
+
+
+def test_detect_runtime_falls_back_to_colab_and_local(monkeypatch):
+    class FakePath:
+        def __init__(self, value):
+            self.value = str(value)
+
+        def exists(self):
+            return self.value == "/content"
+
+    monkeypatch.setattr(environment, "Path", FakePath)
+    monkeypatch.setattr(environment.importlib.util, "find_spec", lambda name: object())
+    assert detect_runtime() == "colab"
+
+    monkeypatch.setattr(environment.importlib.util, "find_spec", lambda name: None)
+    assert detect_runtime() == "local"
 
 
 def test_find_kaggle_zim_searches_nested_inputs(tmp_path):
