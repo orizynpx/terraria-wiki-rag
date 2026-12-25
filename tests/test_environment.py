@@ -1,8 +1,10 @@
 from terraria_rag import environment
 from terraria_rag.environment import (
+    LLAMA_CPP_VERSION,
     detect_runtime,
     find_kaggle_artifact_source,
     find_kaggle_zim,
+    llama_cpp_install_command,
     select_llama_cpp_wheel_tag,
 )
 
@@ -66,3 +68,14 @@ def test_select_llama_cpp_wheel_tag_by_cuda_version():
     assert select_llama_cpp_wheel_tag("12.5") == "cu125"
     assert select_llama_cpp_wheel_tag("12.8") == "cu125"
     assert select_llama_cpp_wheel_tag(None) == "cu124"
+
+
+def test_llama_cpp_install_command_uses_matching_wheel_index():
+    command = llama_cpp_install_command("/usr/bin/python", "13.0")
+    assert command[:4] == ["/usr/bin/python", "-m", "pip", "install"]
+    assert "--force-reinstall" in command
+    assert "--no-deps" in command
+    assert f"llama-cpp-python=={LLAMA_CPP_VERSION}" in command
+    assert (
+        "https://abetlen.github.io/llama-cpp-python/whl/cu130" in command
+    )
