@@ -1,4 +1,5 @@
 from terraria_rag.aliases import (
+    AliasRecord,
     acronym_for_title,
     alias_tokens,
     aliases_by_page,
@@ -70,6 +71,29 @@ def test_expand_query_ignores_metadata_category_redirects():
     )
     expansion = expand_query("What is the best armor set in Terraria 2?", records)
     assert expansion.out_of_scope_targets == ()
+
+
+def test_expand_query_ignores_stale_metadata_out_of_scope_records():
+    records = [
+        AliasRecord(
+            alias="Armor set",
+            normalized="armor set",
+            canonical_title="Category:Set items",
+            kind="redirect_out_of_scope",
+            in_scope=False,
+        ),
+        AliasRecord(
+            alias="Tizona",
+            normalized="tizona",
+            canonical_title="Legacy:Tizona",
+            kind="redirect_out_of_scope",
+            in_scope=False,
+        ),
+    ]
+    q25 = expand_query("What is the best armor set in Terraria 2?", records)
+    assert q25.out_of_scope_targets == ()
+    tizona = expand_query("How do you craft the Tizona?", records)
+    assert tizona.out_of_scope_targets == ("Legacy:Tizona",)
 
 
 def test_expand_query_resolves_acronyms_and_flags_out_of_scope():

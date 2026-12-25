@@ -299,6 +299,18 @@ def test_build_ragas_llm_uses_openai_compatible_gemini_endpoint(monkeypatch):
     assert factory_kwargs["max_tokens"] == 2048
 
 
+def test_run_coroutine_works_without_and_with_running_loop():
+    async def value():
+        return 42
+
+    assert ragas_eval._run_coroutine(value()) == 42
+
+    async def inside_running_loop():
+        return ragas_eval._run_coroutine(value())
+
+    assert asyncio.run(inside_running_loop()) == 42
+
+
 def test_write_ragas_csv(tmp_path):
     path = write_ragas_csv(
         tmp_path / "scores.csv",

@@ -8,6 +8,7 @@ import json
 import logging
 import math
 import re
+import threading
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from pathlib import Path
 
@@ -358,13 +359,7 @@ def run_ragas_evaluation(
         if checkpoint_callback is not None:
             checkpoint_callback(scored)
 
-    try:
-        import nest_asyncio
-
-        nest_asyncio.apply()
-    except ImportError:
-        pass
-    scored_rows = asyncio.run(
+    scored_rows = _run_coroutine(
         score_ragas_rows_async(
             pending,
             metrics,
@@ -379,6 +374,35 @@ def run_ragas_evaluation(
     for row in scored_rows:
         existing[row["id"]] = row
     return [existing[row["id"]] for row in rows if row["id"] in existing]
+
+
+def _run_coroutine(coroutine):
+    """Run a coroutine without globally patching asyncio.
+
+    ``nest_asyncio.apply()`` breaks uvicorn on Python 3.13 because uvicorn
+    passes ``loop_factory`` to ``asyncio.run``. If the caller already has a
+    running loop (e.g. some notebook kernels), run the coroutine in a fresh
+    loop on a short-lived worker thread instead.
+    """
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(coroutine)
+
+    outcome: dict[str, object] = {}
+
+    def _worker() -> None:
+        try:
+            outcome["value"] = asyncio.run(coroutine)
+        except BaseException as exc:  # noqa: BLE001 - re-raised on caller thread
+            outcome["error"] = exc
+
+    worker = threading.Thread(target=_worker, name="ragas-eval")
+    worker.start()
+    worker.join()
+    if "error" in outcome:
+        raise outcome["error"]  # type: ignore[misc]
+    return outcome.get("value")
 
 
 def write_ragas_csv(path: str | Path, rows: Sequence[Mapping]) -> Path:

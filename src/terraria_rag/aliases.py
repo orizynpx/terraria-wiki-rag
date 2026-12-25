@@ -128,6 +128,19 @@ def _add_alias(
         )
 
 
+def is_out_of_scope_content_target(title: str) -> bool:
+    """True only for genuine out-of-scope content redirects such as ``Legacy:*``.
+
+    Metadata-namespace targets (``Category:``, ``File:``, ``Template:``, ...)
+    are wiki plumbing rather than old content and must not trigger abstention.
+    """
+    source = (title or "").strip()
+    if ":" not in source:
+        return False
+    prefix = source.split(":", 1)[0].strip().casefold()
+    return prefix == "legacy"
+
+
 def build_alias_records(
     page_titles: Sequence[str],
     redirects: Iterable[tuple[str, str]] = (),
@@ -173,11 +186,9 @@ def build_alias_records(
             in_scope = True
             kind = "redirect"
         else:
-            # Metadata-namespace redirects (Category:, File:, Template:, ...)
-            # are wiki plumbing, not old/out-of-scope content. Keep only genuine
-            # out-of-scope content redirects such as Legacy:Tizona.
-            prefix = target.split(":", 1)[0].strip().casefold() if ":" in target else ""
-            if prefix != "legacy":
+            # Keep only genuine out-of-scope content redirects such as
+            # Legacy:Tizona; metadata redirects are wiki plumbing.
+            if not is_out_of_scope_content_target(target):
                 continue
             in_scope = False
             kind = "redirect_out_of_scope"
@@ -263,7 +274,7 @@ def _alias_lookup(
             pair = (record.canonical_title, record.kind)
             if pair not in in_scope[record.normalized]:
                 in_scope[record.normalized].append(pair)
-        else:
+        elif is_out_of_scope_content_target(record.canonical_title):
             bucket = out_scope[record.normalized]
             if record.canonical_title not in bucket:
                 bucket.append(record.canonical_title)
