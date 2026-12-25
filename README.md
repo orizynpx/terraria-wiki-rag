@@ -65,6 +65,7 @@ src/terraria_rag/
   retrieval.py             # RRF, branch fusion, anchored reranking, contexts
   rerank.py                # Qwen3-Reranker-0.6B wrapper
   assistant.py             # shared grounded answer path + interactive Q&A loop
+  ui.py                    # Gradio chat interface for Colab/Kaggle
   prompts.py               # grounded citation/abstention prompts
   citations.py             # [n] extraction, validation, Markdown sources
   evaluation.py            # first-relevant rank, hit@k, MRR, tier summary
@@ -84,7 +85,23 @@ the runtime you are on:
 ```bash
 pip install -e ".[cpu]"   # parse + Ragas, CPU runtime
 pip install -e ".[t4]"    # embedding + LanceDB + rerank + inference, T4 runtime
+pip install -e ".[ui]"    # optional Gradio chat UI
 ```
+
+## Interactive chat
+
+Set `RUN_INTERACTIVE_CHAT = True` in the notebook config cell and run the final
+chat cell. `CHAT_MODE = "gradio"` (default) launches a Gradio chat interface;
+set `CHAT_MODE = "text"` for the console loop. Each question is answered
+independently — the UI transcript is display-only and is never passed to the
+model as conversation history.
+
+- On Kaggle, Gradio launches with `share=True` and prints a public
+  `*.gradio.live` link (Internet must be On). `GRADIO_SHARE = False` disables it.
+- On Colab, the UI renders inline by default. Set `GRADIO_SHARE = True` to also
+  create a public share link.
+- The share link is temporary and unauthenticated; stop the cell to shut the
+  server down and free GPU memory.
 
 ## Local development
 

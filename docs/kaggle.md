@@ -50,6 +50,10 @@ Create private datasets for:
      full run.
    - `RUN_INTERACTIVE_CHAT = False` by default; set `True` and run the final
      chat cell for independent Q&A.
+   - `CHAT_MODE = "gradio"` (default) launches a Gradio UI with `share=True`,
+     printing a public `*.gradio.live` link; open it while the cell is running.
+     Internet must be On. Set `CHAT_MODE = "text"` for the console loop, or
+     `GRADIO_SHARE = False` to disable the public link.
 3. Outputs are written to:
    ```text
    /kaggle/working/terraria-wiki-rag/data/processed/

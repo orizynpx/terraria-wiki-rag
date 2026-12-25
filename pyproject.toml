@@ -39,6 +39,9 @@ t4 = [
     "pylance==15.0.0",
     "huggingface-hub==2.8.0",
 ]
+ui = [
+    "gradio==6.30.0",
+]
 dev = [
     "pytest==9.2.0",
     "pyarrow==26.0.1",
