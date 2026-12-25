@@ -39,3 +39,53 @@ def copy_file(source: str | Path, destination: str | Path) -> Path:
     target.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(source, target)
     return target
+
+
+def validate_parse_manifest(
+    manifest: dict,
+    *,
+    expected_snapshot: str,
+    expected_schema_version: int = 2,
+    chunks_path: str | Path | None = None,
+    aliases_path: str | Path | None = None,
+    verify_hashes: bool = True,
+) -> list[str]:
+    """Return problems with a cached parse artifact set (empty means usable)."""
+    problems: list[str] = []
+    if manifest.get("stage") != "parse":
+        problems.append(f"unexpected stage: {manifest.get('stage')!r}")
+    if manifest.get("schema_version") != expected_schema_version:
+        problems.append(
+            f"schema_version {manifest.get('schema_version')!r} != {expected_schema_version}"
+        )
+    if manifest.get("snapshot") != expected_snapshot:
+        problems.append(
+            f"snapshot {manifest.get('snapshot')!r} != {expected_snapshot!r}"
+        )
+    try:
+        chunks = int(manifest.get("chunks", 0) or 0)
+        aliases = int(manifest.get("aliases", 0) or 0)
+    except (TypeError, ValueError):
+        chunks = aliases = 0
+    if chunks <= 0:
+        problems.append("manifest has no chunks")
+    if aliases <= 0:
+        problems.append("manifest has no aliases")
+    missing_pages = manifest.get("golden_missing_pages") or []
+    if missing_pages:
+        problems.append(f"golden pages were missing at parse time: {missing_pages}")
+
+    for label, path, sha_key in (
+        ("chunks", chunks_path, "chunks_sha256"),
+        ("aliases", aliases_path, "aliases_sha256"),
+    ):
+        if path is None:
+            continue
+        file_path = Path(path)
+        if not file_path.exists():
+            problems.append(f"{label} file missing: {file_path}")
+            continue
+        expected_sha = manifest.get(sha_key)
+        if verify_hashes and expected_sha and sha256_file(file_path) != expected_sha:
+            problems.append(f"{label} file checksum mismatch")
+    return problems
