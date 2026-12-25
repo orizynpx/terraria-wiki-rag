@@ -5,17 +5,49 @@ from __future__ import annotations
 import asyncio
 import csv
 import json
+import logging
 import math
-from collections.abc import Callable, Mapping, Sequence
+import re
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from pathlib import Path
 
 from .config import JUDGE_MODEL
+
+logger = logging.getLogger(__name__)
+
+GEMINI_OPENAI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
 
 RAGAS_METRIC_NAMES = (
     "faithfulness",
     "context_precision",
     "context_recall",
     "factual_correctness",
+)
+
+_RETRYABLE_STATUS_CODES = frozenset({408, 409, 425, 429, 500, 502, 503, 504})
+_RETRYABLE_EXCEPTION_NAMES = frozenset(
+    {
+        "ServerError",
+        "InternalServerError",
+        "ServiceUnavailableError",
+        "RateLimitError",
+        "APITimeoutError",
+        "APIConnectionError",
+        "TimeoutError",
+        "ConnectionError",
+    }
+)
+_RETRYABLE_STATUS_RE = re.compile(r"\b(?:408|409|425|429|500|502|503|504)\b")
+_RETRYABLE_TOKEN_RE = re.compile(
+    r"RESOURCE_EXHAUSTED|RATE_LIMIT|TOO_MANY_REQUESTS|SERVICE_UNAVAILABLE|"
+    r"DEADLINE_EXCEEDED|INTERNAL_SERVER_ERROR|SERVER_ERROR|OVERLOADED"
+)
+_RETRYABLE_PHRASE_RE = re.compile(
+    r"rate[ _-]?limit|too many requests|"
+    r"service (?:is )?(?:temporarily )?unavailable|temporarily unavailable|"
+    r"internal server error|timed? ?out|timeout|"
+    r"connection (?:reset|error|refused)|overloaded",
+    re.IGNORECASE,
 )
 
 
@@ -42,12 +74,23 @@ def build_ragas_input_rows(
 
 
 def build_ragas_llm(api_key: str, model: str = JUDGE_MODEL):
-    """Create a Ragas instructor LLM backed by google-genai Gemini."""
-    from google import genai
+    """Create a Ragas instructor LLM backed by Gemini's OpenAI-compatible API.
+
+    Ragas documents that its ``google-genai`` / instructor path can send invalid
+    safety settings to Gemini. The OpenAI-compatible endpoint avoids that path,
+    and client-side retries are disabled so our checkpointed retry loop owns
+    backoff and error reporting.
+    """
+    from openai import OpenAI
     from ragas.llms import llm_factory
 
-    client = genai.Client(api_key=api_key)
-    return llm_factory(model, provider="google", client=client, max_tokens=2048)
+    client = OpenAI(
+        api_key=api_key,
+        base_url=GEMINI_OPENAI_BASE_URL,
+        max_retries=0,
+        timeout=120.0,
+    )
+    return llm_factory(model, provider="openai", client=client, max_tokens=2048)
 
 
 def build_ragas_metrics(llm) -> dict:
@@ -94,12 +137,70 @@ async def _score_metric(name: str, metric, row: Mapping):
     raise ValueError(f"unknown Ragas metric name: {name}")
 
 
+def _iter_exception_chain(exc: BaseException) -> Iterator[BaseException]:
+    """Yield an exception and its wrapped causes without cycling."""
+    seen: set[int] = set()
+    current: BaseException | None = exc
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        yield current
+        current = getattr(current, "__cause__", None) or getattr(
+            current, "__context__", None
+        )
+
+
+def _exception_status_codes(exc: BaseException) -> list[int]:
+    codes: list[int] = []
+    for item in _iter_exception_chain(exc):
+        for attr in ("status_code", "code", "status"):
+            value = getattr(item, attr, None)
+            if isinstance(value, bool):
+                continue
+            if isinstance(value, int):
+                codes.append(value)
+            elif isinstance(value, str) and value.strip().isdigit():
+                codes.append(int(value.strip()))
+        response = getattr(item, "response", None)
+        status = getattr(response, "status_code", None)
+        if isinstance(status, int) and not isinstance(status, bool):
+            codes.append(status)
+    return codes
+
+
 def _is_retryable_error(exc: Exception) -> bool:
-    message = str(exc).upper()
-    return any(
-        marker in message
-        for marker in ("429", "RESOURCE_EXHAUSTED", "503", "UNAVAILABLE", "RATE LIMIT")
+    codes = _exception_status_codes(exc)
+    if any(code in _RETRYABLE_STATUS_CODES for code in codes):
+        return True
+    if codes:
+        # The API returned an explicit non-retryable HTTP status (e.g. 400/401/403).
+        return False
+    if isinstance(exc, (TimeoutError, ConnectionError)):
+        return True
+    chain = list(_iter_exception_chain(exc))
+    if any(type(item).__name__ in _RETRYABLE_EXCEPTION_NAMES for item in chain):
+        return True
+    message = "\n".join(f"{type(item).__name__}: {item}" for item in chain)
+    return bool(
+        _RETRYABLE_STATUS_RE.search(message)
+        or _RETRYABLE_TOKEN_RE.search(message)
+        or _RETRYABLE_PHRASE_RE.search(message)
     )
+
+
+def _format_error(exc: BaseException, *, max_chars: int = 2000) -> str:
+    """Render an exception plus wrapped causes for checkpoints and logs."""
+    parts: list[str] = []
+    for item in _iter_exception_chain(exc):
+        detail = str(item).strip()
+        label = (
+            f"{type(item).__name__}: {detail}" if detail else type(item).__name__
+        )
+        if label not in parts:
+            parts.append(label)
+    text = " | caused by: ".join(parts)
+    if len(text) > max_chars:
+        return text[: max_chars - 3] + "..."
+    return text
 
 
 def load_scored_rows(path: str | Path) -> dict[str, dict]:
@@ -187,12 +288,28 @@ async def score_ragas_rows_async(
                         retryable = _is_retryable_error(exc)
                         if retryable and attempt < max_retries:
                             delay = retry_delay_seconds * (attempt + 1)
+                            logger.warning(
+                                "Retrying Ragas metric %s for row %s "
+                                "(attempt %d/%d, sleeping %.0fs): %s",
+                                name,
+                                scored["id"],
+                                attempt + 1,
+                                max_retries + 1,
+                                delay,
+                                _format_error(exc),
+                            )
                             await asyncio.sleep(delay)
                             continue
                         if raise_exceptions:
                             raise
                         scored[name] = float("nan")
-                        scored[f"{name}_error"] = f"{type(exc).__name__}: {exc}"
+                        scored[f"{name}_error"] = _format_error(exc)
+                        logger.warning(
+                            "Ragas metric %s failed for row %s: %s",
+                            name,
+                            scored["id"],
+                            scored[f"{name}_error"],
+                        )
                         break
         if on_row_scored is not None:
             on_row_scored(scored)
@@ -226,6 +343,10 @@ def run_ragas_evaluation(
     pending = [row for row in rows if not row_is_complete(existing.get(row["id"]))]
     if not pending:
         return [existing[row["id"]] for row in rows]
+
+    # Instructor logs each API failure as a raw ERROR before wrapping it; we
+    # report retries/failures with the wrapped cause and status ourselves.
+    logging.getLogger("instructor").setLevel(logging.CRITICAL)
 
     llm = build_ragas_llm(api_key, model=model)
     metrics = build_ragas_metrics(llm)

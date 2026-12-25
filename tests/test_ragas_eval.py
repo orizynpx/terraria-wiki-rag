@@ -1,5 +1,7 @@
 import asyncio
 import json
+import sys
+import types
 from types import SimpleNamespace
 
 from terraria_rag import ragas_eval
@@ -25,6 +27,35 @@ class FakeMetric:
 class FailingMetric:
     async def ascore(self, **kwargs):
         raise RuntimeError("judge unavailable")
+
+
+class StatusError(Exception):
+    def __init__(self, message, *, status_code=None, code=None):
+        super().__init__(message)
+        if status_code is not None:
+            self.status_code = status_code
+        if code is not None:
+            self.code = code
+
+
+class FlakyMetric:
+    def __init__(self):
+        self.calls = 0
+
+    async def ascore(self, **kwargs):
+        self.calls += 1
+        if self.calls == 1:
+            raise StatusError("503 UNAVAILABLE", status_code=503)
+        return SimpleNamespace(value=0.8)
+
+
+class BadRequestMetric:
+    def __init__(self):
+        self.calls = 0
+
+    async def ascore(self, **kwargs):
+        self.calls += 1
+        raise StatusError("400 INVALID_ARGUMENT", status_code=400)
 
 
 def test_build_ragas_input_rows_filters_unanswerable():
@@ -156,6 +187,116 @@ def test_run_ragas_evaluation_resumes_completed_checkpoint_rows(tmp_path, monkey
     )
     assert [row["id"] for row in result2] == ["q01", "q02"]
     assert called == []
+
+
+def test_retryable_error_detection_uses_status_and_cause_chain():
+    assert ragas_eval._is_retryable_error(StatusError("boom", status_code=503))
+    assert ragas_eval._is_retryable_error(StatusError("boom", code=429))
+    assert not ragas_eval._is_retryable_error(
+        StatusError("bad request", status_code=400)
+    )
+
+    wrapper = RuntimeError("wrapped failure")
+    wrapper.__cause__ = StatusError("unavailable", code=503)
+    assert ragas_eval._is_retryable_error(wrapper)
+    assert not ragas_eval._is_retryable_error(RuntimeError("validation failed"))
+
+
+def test_format_error_includes_wrapped_cause_chain():
+    root = StatusError("503 UNAVAILABLE", code=503)
+    wrapper = RuntimeError("wrapped failure")
+    wrapper.__cause__ = root
+    text = ragas_eval._format_error(wrapper)
+    assert "RuntimeError: wrapped failure" in text
+    assert "StatusError: 503 UNAVAILABLE" in text
+
+
+def test_score_ragas_rows_retries_retryable_error_and_succeeds():
+    rows = [
+        {
+            "id": "q01",
+            "question": "Q1",
+            "answer": "A1",
+            "ground_truth": "G1",
+            "contexts": ["C1"],
+        }
+    ]
+    metric = FlakyMetric()
+    scored = asyncio.run(
+        score_ragas_rows_async(
+            rows,
+            {"faithfulness": metric},
+            concurrency=1,
+            max_retries=2,
+            retry_delay_seconds=0,
+        )
+    )
+    assert metric.calls == 2
+    assert scored[0]["faithfulness"] == 0.8
+    assert "faithfulness_error" not in scored[0]
+
+
+def test_score_ragas_rows_does_not_retry_non_retryable_client_error():
+    rows = [
+        {
+            "id": "q01",
+            "question": "Q1",
+            "answer": "A1",
+            "ground_truth": "G1",
+            "contexts": ["C1"],
+        }
+    ]
+    metric = BadRequestMetric()
+    scored = asyncio.run(
+        score_ragas_rows_async(
+            rows,
+            {"faithfulness": metric},
+            concurrency=1,
+            max_retries=2,
+            retry_delay_seconds=0,
+        )
+    )
+    assert metric.calls == 1
+    assert scored[0]["faithfulness"] != scored[0]["faithfulness"]
+    assert "400 INVALID_ARGUMENT" in scored[0]["faithfulness_error"]
+
+
+def test_build_ragas_llm_uses_openai_compatible_gemini_endpoint(monkeypatch):
+    captured = {}
+
+    class FakeOpenAI:
+        def __init__(self, **kwargs):
+            captured["client_kwargs"] = kwargs
+            captured["client"] = self
+
+    def fake_llm_factory(model, **kwargs):
+        captured["factory"] = (model, kwargs)
+        return object()
+
+    fake_openai = types.ModuleType("openai")
+    fake_openai.OpenAI = FakeOpenAI
+    fake_ragas = types.ModuleType("ragas")
+    fake_ragas_llms = types.ModuleType("ragas.llms")
+    fake_ragas_llms.llm_factory = fake_llm_factory
+    fake_ragas.llms = fake_ragas_llms
+
+    monkeypatch.setitem(sys.modules, "openai", fake_openai)
+    monkeypatch.setitem(sys.modules, "ragas", fake_ragas)
+    monkeypatch.setitem(sys.modules, "ragas.llms", fake_ragas_llms)
+
+    result = ragas_eval.build_ragas_llm("secret-key", model="gemini-test")
+    assert result is not None
+    assert captured["client_kwargs"] == {
+        "api_key": "secret-key",
+        "base_url": ragas_eval.GEMINI_OPENAI_BASE_URL,
+        "max_retries": 0,
+        "timeout": 120.0,
+    }
+    model, factory_kwargs = captured["factory"]
+    assert model == "gemini-test"
+    assert factory_kwargs["provider"] == "openai"
+    assert factory_kwargs["client"] is captured["client"]
+    assert factory_kwargs["max_tokens"] == 2048
 
 
 def test_write_ragas_csv(tmp_path):
