@@ -3,6 +3,7 @@ from terraria_rag.citations import (
     extract_citations,
     find_invalid_citations,
     format_sources_markdown,
+    normalize_citations,
 )
 from terraria_rag.config import RetrievalConfig
 from terraria_rag.retrieval import (
@@ -134,6 +135,19 @@ def test_extract_citations_handles_empty_or_missing():
 
 def test_find_invalid_citations_flags_zero_and_out_of_range():
     assert find_invalid_citations("x [1] [0] [7] [7] [3]", 3) == [0, 7]
+
+
+def test_normalize_citations_orders_by_first_appearance():
+    text = "B [3], A [1], B again [3], invalid [9], C [2]."
+    normalized, source_indices = normalize_citations(text, max_index=3)
+    assert normalized == "B [1], A [2], B again [1], invalid [9], C [3]."
+    assert source_indices == (3, 1, 2)
+
+
+def test_normalize_citations_handles_no_valid_markers():
+    normalized, source_indices = normalize_citations("No cites [0] [7].", max_index=3)
+    assert normalized == "No cites [0] [7]."
+    assert source_indices == ()
 
 
 def test_format_sources_markdown_numbers_every_context_chunk():

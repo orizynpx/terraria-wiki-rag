@@ -6,9 +6,9 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 from .citations import (
-    extract_citations,
     find_invalid_citations,
     format_sources_markdown,
+    normalize_citations,
 )
 from .config import RETRIEVAL, RetrievalConfig
 from .pipeline import RetrievalTrace, retrieve, scope_note_for_expansion
@@ -21,6 +21,7 @@ class GeneratedAnswer:
     citations: tuple[int, ...]
     invalid_citations: tuple[int, ...]
     abstained: bool
+    source_indices: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -47,19 +48,23 @@ def generate_grounded_answer(
     """Generate and validate one grounded answer with deterministic abstention."""
     abstention = out_of_scope_abstention(out_of_scope_targets)
     if abstention is not None:
-        answer = abstention
-        abstained = True
-    else:
-        messages = build_messages(question, contexts, scope_note=scope_note)
-        answer = generator.generate(messages)
-        abstained = False
-    cited = tuple(extract_citations(answer, max_index=len(contexts)))
-    invalid = tuple(find_invalid_citations(answer, max_index=len(contexts)))
+        return GeneratedAnswer(
+            answer=abstention,
+            citations=(),
+            invalid_citations=(),
+            abstained=True,
+        )
+
+    messages = build_messages(question, contexts, scope_note=scope_note)
+    raw_answer = generator.generate(messages)
+    answer, source_indices = normalize_citations(raw_answer, max_index=len(contexts))
+    invalid = tuple(find_invalid_citations(raw_answer, max_index=len(contexts)))
     return GeneratedAnswer(
         answer=answer,
-        citations=cited,
+        citations=tuple(range(1, len(source_indices) + 1)),
         invalid_citations=invalid,
-        abstained=abstained,
+        abstained=False,
+        source_indices=source_indices,
     )
 
 
@@ -105,13 +110,18 @@ class RagAssistant:
             scope_note=scope_note_for_expansion(trace.expansion),
             out_of_scope_targets=trace.expansion.out_of_scope_targets,
         )
+        cited_selected = tuple(
+            trace.selected[index - 1]
+            for index in generated.source_indices
+            if 1 <= index <= len(trace.selected)
+        )
         return AnswerResult(
             question=question,
             answer=generated.answer,
             citations=generated.citations,
             invalid_citations=generated.invalid_citations,
             abstained=generated.abstained,
-            sources_markdown=format_sources_markdown(trace.selected),
+            sources_markdown=format_sources_markdown(cited_selected),
             contexts=tuple(trace.contexts),
             out_of_scope_targets=tuple(trace.expansion.out_of_scope_targets),
             trace=trace,

@@ -4,12 +4,22 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
+from dataclasses import dataclass
 
 from .chunking import build_url
 from .retrieval import Candidate
 
 # Matches the [n] markers the generation prompt asks the model to emit.
 _CITATION_RE = re.compile(r"\[(\d+)\]")
+
+
+@dataclass(frozen=True)
+class SourceRef:
+    """Minimal source metadata for rendering numbered Markdown source links."""
+
+    page_title: str
+    section_title: str = ""
+    url: str = ""
 
 
 def extract_citations(text: str, max_index: int | None = None) -> list[int]:
@@ -34,12 +44,39 @@ def find_invalid_citations(text: str, max_index: int) -> list[int]:
     return invalid
 
 
-def format_sources_markdown(candidates: Sequence[Candidate]) -> str:
+def normalize_citations(
+    text: str,
+    max_index: int,
+) -> tuple[str, tuple[int, ...]]:
+    """Renumber valid ``[n]`` markers in order of first appearance.
+
+    Returns ``(renumbered_text, source_indices)`` where ``source_indices`` are
+    the original 1-based context indices in citation order. Out-of-range
+    markers are left untouched for invalid-citation reporting.
+    """
+    mapping: dict[int, int] = {}
+    source_indices: list[int] = []
+
+    def _replace(match: re.Match[str]) -> str:
+        original = int(match.group(1))
+        if not (1 <= original <= max_index):
+            return match.group(0)
+        if original not in mapping:
+            source_indices.append(original)
+            mapping[original] = len(source_indices)
+        return f"[{mapping[original]}]"
+
+    normalized = _CITATION_RE.sub(_replace, text or "")
+    return normalized, tuple(source_indices)
+
+
+def format_sources_markdown(
+    candidates: Sequence[Candidate | SourceRef],
+) -> str:
     """Numbered clickable source list aligned with ``[Source n]`` contexts.
 
-    Each selected chunk keeps its 1-based source number even when multiple
-    chunks come from the same page, so every ``[n]`` marker in an answer maps
-    to exactly one listed source.
+    Pass only the cited candidates in citation order so the listed numbers
+    match the normalized ``[n]`` markers in the answer.
     """
     lines: list[str] = []
     for index, candidate in enumerate(candidates, start=1):
