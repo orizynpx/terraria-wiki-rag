@@ -10,6 +10,7 @@ from .config import RETRIEVAL, RetrievalConfig
 from .index import search_dense, search_lexical
 from .retrieval import (
     Candidate,
+    anchor_fused_candidates,
     format_contexts,
     fuse_branch_records,
     select_contexts,
@@ -67,7 +68,12 @@ def retrieve(
     # The per-page cap is still enforced by ``select_contexts`` after rerank.
     pool = fused[: config.rerank_candidates]
     reranked = tuple(reranker.rerank(question, pool)) if pool else ()
-    selected = tuple(select_contexts(reranked, config=config))
+    selection_order = anchor_fused_candidates(
+        fused,
+        reranked,
+        top_n=config.preserve_fused_top_n,
+    )
+    selected = tuple(select_contexts(selection_order, config=config))
     contexts = tuple(format_contexts(selected))
     return RetrievalTrace(
         question=question,

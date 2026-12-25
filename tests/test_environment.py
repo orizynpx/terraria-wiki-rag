@@ -1,0 +1,35 @@
+from terraria_rag.environment import (
+    find_kaggle_artifact_source,
+    find_kaggle_zim,
+    select_llama_cpp_wheel_tag,
+)
+
+
+def test_find_kaggle_zim_searches_nested_inputs(tmp_path):
+    nested = tmp_path / "dataset" / "zim"
+    nested.mkdir(parents=True)
+    zim = nested / "terraria.wiki.gg_en_all_full_2026-10.zim"
+    zim.write_bytes(b"zim")
+    assert find_kaggle_zim(tmp_path) == zim
+    assert find_kaggle_zim(tmp_path / "missing") is None
+
+
+def test_find_kaggle_artifact_source_requires_complete_parse_set(tmp_path):
+    incomplete = tmp_path / "dataset-a" / "processed"
+    incomplete.mkdir(parents=True)
+    (incomplete / "parse_manifest.json").write_text("{}", encoding="utf-8")
+    complete = tmp_path / "dataset-b" / "processed"
+    complete.mkdir(parents=True)
+    (complete / "parse_manifest.json").write_text("{}", encoding="utf-8")
+    (complete / "chunks.parquet").write_bytes(b"x")
+    (complete / "aliases.parquet").write_bytes(b"y")
+    assert find_kaggle_artifact_source(tmp_path) == complete
+    assert find_kaggle_artifact_source(tmp_path / "missing") is None
+
+
+def test_select_llama_cpp_wheel_tag_by_cuda_version():
+    assert select_llama_cpp_wheel_tag("13.0") == "cu130"
+    assert select_llama_cpp_wheel_tag("12.4") == "cu124"
+    assert select_llama_cpp_wheel_tag("12.5") == "cu125"
+    assert select_llama_cpp_wheel_tag("12.8") == "cu125"
+    assert select_llama_cpp_wheel_tag(None) == "cu124"

@@ -33,6 +33,8 @@ def test_build_alias_records_handles_in_scope_and_legacy_redirects():
         ("Fiery Greatsword", "Volcano"),
         ("Tizona", "Legacy:Tizona"),
         ("Wof", "Wall of Flesh"),
+        ("Armor set", "Category:Set items"),
+        ("Bad template", "Template:Navbox"),
     ]
     records = build_alias_records(
         pages,
@@ -56,6 +58,18 @@ def test_build_alias_records_handles_in_scope_and_legacy_redirects():
     assert "sdmg" in grouped["S.D.M.G."]
     assert "Space Dolphin Machine Gun" in grouped["S.D.M.G."]
     assert "Tizona" not in grouped
+    # Metadata-namespace redirects must not look like out-of-scope content.
+    assert not any(r.canonical_title == "Category:Set items" for r in records)
+    assert not any(r.canonical_title == "Template:Navbox" for r in records)
+
+
+def test_expand_query_ignores_metadata_category_redirects():
+    records = build_alias_records(
+        ["Health"],
+        [("Armor set", "Category:Set items")],
+    )
+    expansion = expand_query("What is the best armor set in Terraria 2?", records)
+    assert expansion.out_of_scope_targets == ()
 
 
 def test_expand_query_resolves_acronyms_and_flags_out_of_scope():

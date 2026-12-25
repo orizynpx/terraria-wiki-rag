@@ -1,8 +1,12 @@
 import asyncio
+import json
 from types import SimpleNamespace
 
+from terraria_rag import ragas_eval
 from terraria_rag.ragas_eval import (
     build_ragas_input_rows,
+    row_is_complete,
+    run_ragas_evaluation,
     score_ragas_rows_async,
     write_ragas_csv,
 )
@@ -68,6 +72,90 @@ def test_score_ragas_rows_calls_metrics_and_records_errors():
     assert scored[0]["factual_correctness"] != scored[0]["factual_correctness"]  # NaN
     assert "factual_correctness_error" in scored[0]
     assert metrics["faithfulness"].calls[0]["user_input"] == "Q1"
+
+
+def test_row_is_complete_requires_all_finite_metrics():
+    complete = {
+        "id": "q01",
+        "faithfulness": 1.0,
+        "context_precision": 0.8,
+        "context_recall": 1.0,
+        "factual_correctness": 0.5,
+    }
+    assert row_is_complete(complete)
+    assert not row_is_complete(dict(complete, factual_correctness=float("nan")))
+    assert not row_is_complete({"id": "q01", "faithfulness": 1.0})
+
+
+def test_run_ragas_evaluation_resumes_completed_checkpoint_rows(tmp_path, monkeypatch):
+    checkpoint = tmp_path / "ragas_rows.jsonl"
+    completed = {
+        "id": "q01",
+        "question": "Q1",
+        "faithfulness": 1.0,
+        "context_precision": 0.9,
+        "context_recall": 1.0,
+        "factual_correctness": 0.7,
+    }
+    failed = {
+        "id": "q02",
+        "question": "Q2",
+        "faithfulness": float("nan"),
+        "context_precision": 0.5,
+        "context_recall": 0.5,
+        "factual_correctness": 0.5,
+    }
+    checkpoint.write_text(
+        json.dumps(completed) + "\n" + json.dumps(failed) + "\n",
+        encoding="utf-8",
+    )
+    eval_results = [
+        {
+            "id": row["id"],
+            "question": row["question"],
+            "answer": "A",
+            "ground_truth": "G",
+            "answerable": True,
+            "contexts": ["C"],
+        }
+        for row in (completed, failed)
+    ]
+    monkeypatch.setattr(ragas_eval, "build_ragas_llm", lambda api_key, model: object())
+    monkeypatch.setattr(
+        ragas_eval,
+        "build_ragas_metrics",
+        lambda llm: {
+            name: FakeMetric(0.8) for name in ragas_eval.RAGAS_METRIC_NAMES
+        },
+    )
+    synced = []
+    result = run_ragas_evaluation(
+        eval_results,
+        api_key="unused",
+        checkpoint_path=checkpoint,
+        checkpoint_callback=lambda row: synced.append(row["id"]),
+    )
+    assert [row["id"] for row in result] == ["q01", "q02"]
+    assert result[0]["faithfulness"] == 1.0  # reused, not rescored
+    assert result[1]["faithfulness"] == 0.8  # failed row retried
+    assert all(result[1][name] == 0.8 for name in ragas_eval.RAGAS_METRIC_NAMES)
+    assert synced == ["q02"]
+
+    # A second run sees all rows complete and makes no metric calls.
+    called = []
+    monkeypatch.setattr(
+        ragas_eval,
+        "build_ragas_metrics",
+        lambda llm: (_ for _ in ()).throw(AssertionError("should not rebuild metrics")),
+    )
+    result2 = run_ragas_evaluation(
+        eval_results,
+        api_key="unused",
+        checkpoint_path=checkpoint,
+        checkpoint_callback=lambda row: called.append(row["id"]),
+    )
+    assert [row["id"] for row in result2] == ["q01", "q02"]
+    assert called == []
 
 
 def test_write_ragas_csv(tmp_path):

@@ -7,6 +7,7 @@ from terraria_rag.citations import (
 from terraria_rag.config import RetrievalConfig
 from terraria_rag.retrieval import (
     Candidate,
+    anchor_fused_candidates,
     candidate_from_record,
     collapse_by_page,
     format_contexts,
@@ -262,6 +263,34 @@ def test_rerank_candidates_sorts_descending_and_breaks_ties_deterministically():
     assert [c.rerank_rank for c in reranked] == [1, 2, 3]
     assert reranked[0].rerank_score == 0.9
     assert reranked[0].source == "rerank"
+
+
+def test_anchor_fused_candidates_keeps_top_fused_hits_first():
+    fused = [make_candidate(0, page="A"), make_candidate(1, page="B")]
+    reranked = [
+        Candidate(
+            row_id=2,
+            page_title="C",
+            section_title="S",
+            text="t",
+            token_count=1,
+            chunk_id="c",
+            source="rerank",
+        ),
+        Candidate(
+            row_id=1,
+            page_title="B",
+            section_title="S",
+            text="t",
+            token_count=1,
+            chunk_id="",
+            source="rerank",
+        ),
+    ]
+    # Candidate row_id=1 is protected by key row:1, so its reranked duplicate is dropped.
+    ordered = anchor_fused_candidates(fused, reranked, top_n=2)
+    assert [c.page_title for c in ordered] == ["A", "B", "C"]
+    assert anchor_fused_candidates(fused, reranked, top_n=0) == reranked
 
 
 def test_rerank_candidates_validates_score_count():

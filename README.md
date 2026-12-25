@@ -50,8 +50,9 @@ single `.tar.gz` snapshot with a manifest. The `.zim` is never copied.
 
 ```text
 notebooks/
-  terraria_rag_colab.ipynb # single Colab notebook: parse → index → RAG → eval
+  terraria_rag_colab.ipynb # single notebook: parse → index → RAG → eval → chat
 docs/
+  kaggle.md                # Kaggle contingency setup and dataset layout
   references.md            # architecture decisions mapped to papers
 eval/
   golden_queries.json      # 40 fixed golden queries (25 easy + 15 hard)
@@ -61,11 +62,16 @@ src/terraria_rag/
   chunking.py              # HTML cleanup, sections, tables, chunk metadata
   aliases.py               # redirects, acronyms, query expansion, lexical text
   index.py                 # LanceDB schema/index/search/snapshot helpers
-  retrieval.py             # RRF, branch fusion, page cap, rerank merge, contexts
+  retrieval.py             # RRF, branch fusion, anchored reranking, contexts
   rerank.py                # Qwen3-Reranker-0.6B wrapper
+  assistant.py             # shared grounded answer path + interactive Q&A loop
   prompts.py               # grounded citation/abstention prompts
   citations.py             # [n] extraction, validation, Markdown sources
-  evaluation.py            # first-relevant rank, hit@k, MRR
+  evaluation.py            # first-relevant rank, hit@k, MRR, tier summary
+  ragas_eval.py            # resumable/throttled Ragas evaluation
+  environment.py           # Colab/Kaggle detection, Kaggle input discovery
+  embed.py                 # Qwen3-Embedding wrapper + resumable checkpoints
+  generate.py              # llama.cpp generator wrapper
 tests/                     # CPU-only pytest suite with fixture HTML
 pyproject.toml             # package metadata + pinned cpu / t4 / dev extras
 ```

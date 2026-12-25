@@ -169,8 +169,18 @@ def build_alias_records(
         target = (target or "").strip()
         if not source or not target or source == target:
             continue
-        in_scope = target in pages
-        kind = "redirect" if in_scope else "redirect_out_of_scope"
+        if target in pages:
+            in_scope = True
+            kind = "redirect"
+        else:
+            # Metadata-namespace redirects (Category:, File:, Template:, ...)
+            # are wiki plumbing, not old/out-of-scope content. Keep only genuine
+            # out-of-scope content redirects such as Legacy:Tizona.
+            prefix = target.split(":", 1)[0].strip().casefold() if ":" in target else ""
+            if prefix != "legacy":
+                continue
+            in_scope = False
+            kind = "redirect_out_of_scope"
         _add_alias(
             records,
             seen,

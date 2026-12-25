@@ -184,6 +184,32 @@ def rerank_candidates(
     return ranked
 
 
+def anchor_fused_candidates(
+    fused: Sequence[Candidate],
+    reranked: Sequence[Candidate],
+    *,
+    top_n: int = RETRIEVAL.preserve_fused_top_n,
+) -> list[Candidate]:
+    """Place the top fused candidates first, then the reranked remainder.
+
+    Cross-encoder rerankers can demote strong hybrid hits; keeping a small
+    frozen anchor from the fused ranking protects those candidates before the
+    final page/token selection.
+    """
+    if top_n <= 0:
+        return list(reranked)
+    protected = list(fused[:top_n])
+    protected_keys = {
+        candidate.chunk_id or f"row:{candidate.row_id}" for candidate in protected
+    }
+    ordered = list(protected)
+    for candidate in reranked:
+        key = candidate.chunk_id or f"row:{candidate.row_id}"
+        if key not in protected_keys:
+            ordered.append(candidate)
+    return ordered
+
+
 def select_contexts(
     candidates: Iterable[Candidate],
     config: RetrievalConfig = RETRIEVAL,

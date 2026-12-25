@@ -35,6 +35,8 @@ def test_build_messages_has_system_and_user_roles():
     assert "false premise" in SYSTEM_PROMPT.lower()
     assert "Never invent citations" in SYSTEM_PROMPT
     assert "Scope note" in SYSTEM_PROMPT
+    assert "Answer only what the question asks" in SYSTEM_PROMPT
+    assert "current Desktop values" in SYSTEM_PROMPT
 
 
 def test_out_of_scope_abstention_is_deterministic():

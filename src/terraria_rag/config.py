@@ -70,6 +70,7 @@ LANCEDB_ARCHIVE_FILENAME = "lancedb.tar.gz"
 INDEX_MANIFEST_FILENAME = "index_manifest.json"
 VECTORS_FILENAME = "chunk_vectors.npy"
 EMBED_PROGRESS_FILENAME = "embedding_progress.json"
+RAGAS_ROWS_FILENAME = "ragas_rows.jsonl"
 
 EVAL_RESULTS_FILENAME = "eval_results.json"
 RETRIEVAL_DEBUG_FILENAME = "retrieval_debug.json"
@@ -85,6 +86,19 @@ DRIVE_INDEX_MANIFEST_PATH = DRIVE_PROCESSED_DIR / INDEX_MANIFEST_FILENAME
 
 DRIVE_VECTORS_PATH = DRIVE_PROCESSED_DIR / VECTORS_FILENAME
 DRIVE_EMBED_PROGRESS_PATH = DRIVE_PROCESSED_DIR / EMBED_PROGRESS_FILENAME
+
+# Read-only artifact source (Colab: same Drive processed dir; Kaggle: optional
+# mounted input dataset with cached parse/index/embedding artifacts).
+ARTIFACT_SOURCE_DIR = Path(
+    os.environ.get("TERRARIA_RAG_ARTIFACT_SOURCE", str(DRIVE_PROCESSED_DIR))
+)
+SOURCE_CHUNKS_PATH = ARTIFACT_SOURCE_DIR / CHUNKS_FILENAME
+SOURCE_ALIASES_PATH = ARTIFACT_SOURCE_DIR / ALIASES_FILENAME
+SOURCE_PARSE_MANIFEST_PATH = ARTIFACT_SOURCE_DIR / PARSE_MANIFEST_FILENAME
+SOURCE_VECTORS_PATH = ARTIFACT_SOURCE_DIR / VECTORS_FILENAME
+SOURCE_EMBED_PROGRESS_PATH = ARTIFACT_SOURCE_DIR / EMBED_PROGRESS_FILENAME
+SOURCE_LANCEDB_ARCHIVE_PATH = ARTIFACT_SOURCE_DIR / LANCEDB_ARCHIVE_FILENAME
+SOURCE_INDEX_MANIFEST_PATH = ARTIFACT_SOURCE_DIR / INDEX_MANIFEST_FILENAME
 LOCAL_VECTORS_PATH = LOCAL_PROCESSED_DIR / VECTORS_FILENAME
 LOCAL_EMBED_PROGRESS_PATH = LOCAL_PROCESSED_DIR / EMBED_PROGRESS_FILENAME
 
@@ -165,6 +179,9 @@ class RetrievalConfig:
     lexical_top_k: int = 50
     rrf_k: int = 60
     rerank_candidates: int = 30
+    # Keep the strongest hybrid hits anchored ahead of reranker drift; the
+    # reranker fills the remaining context slots.
+    preserve_fused_top_n: int = 2
     max_chunks_per_page: int = 2
     max_context_chunks: int = 5
     max_context_tokens: int = 4000

@@ -4,11 +4,19 @@ from __future__ import annotations
 
 import asyncio
 import csv
+import json
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 from .config import JUDGE_MODEL
+
+RAGAS_METRIC_NAMES = (
+    "faithfulness",
+    "context_precision",
+    "context_recall",
+    "factual_correctness",
+)
 
 
 def build_ragas_input_rows(
@@ -94,6 +102,46 @@ def _is_retryable_error(exc: Exception) -> bool:
     )
 
 
+def load_scored_rows(path: str | Path) -> dict[str, dict]:
+    """Read completed row records from a JSONL checkpoint (last wins)."""
+    checkpoint = Path(path)
+    rows: dict[str, dict] = {}
+    if not checkpoint.exists():
+        return rows
+    with checkpoint.open("r", encoding="utf-8") as handle:
+        for line in handle:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(row, dict) and row.get("id"):
+                rows[str(row["id"])] = row
+    return rows
+
+
+def append_scored_row(path: str | Path, row: Mapping) -> None:
+    """Append one scored row to a JSONL checkpoint."""
+    checkpoint = Path(path)
+    checkpoint.parent.mkdir(parents=True, exist_ok=True)
+    with checkpoint.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(dict(row), ensure_ascii=False) + "\n")
+        handle.flush()
+
+
+def row_is_complete(row: Mapping | None) -> bool:
+    """True when a checkpoint row has finite scores for every required metric."""
+    if not row:
+        return False
+    for name in RAGAS_METRIC_NAMES:
+        value = row.get(name)
+        if not isinstance(value, (int, float)) or not math.isfinite(float(value)):
+            return False
+    return True
+
+
 async def score_ragas_rows_async(
     rows: Sequence[Mapping],
     metrics: Mapping,
@@ -103,6 +151,7 @@ async def score_ragas_rows_async(
     max_retries: int = 3,
     retry_delay_seconds: float = 30.0,
     raise_exceptions: bool = False,
+    on_row_scored: Callable[[dict], None] | None = None,
 ) -> list[dict]:
     """Score rows with the supplied metric objects, throttling and retrying."""
     semaphore = asyncio.Semaphore(max(1, concurrency))
@@ -145,6 +194,8 @@ async def score_ragas_rows_async(
                         scored[name] = float("nan")
                         scored[f"{name}_error"] = f"{type(exc).__name__}: {exc}"
                         break
+        if on_row_scored is not None:
+            on_row_scored(scored)
         return scored
 
     return list(await asyncio.gather(*(score_row(row) for row in rows)))
@@ -161,30 +212,52 @@ def run_ragas_evaluation(
     max_retries: int = 3,
     retry_delay_seconds: float = 30.0,
     raise_exceptions: bool = False,
+    checkpoint_path: str | Path | None = None,
+    resume: bool = True,
+    checkpoint_callback: Callable[[dict], None] | None = None,
 ) -> list[dict]:
-    """Run the Ragas metrics on inference results in a fresh event loop."""
+    """Run Ragas metrics with optional per-row JSONL checkpoint/resume."""
     rows = build_ragas_input_rows(eval_results, answerable_only=answerable_only)
     if not rows:
         return []
+    existing = {}
+    if checkpoint_path is not None and resume:
+        existing = load_scored_rows(checkpoint_path)
+    pending = [row for row in rows if not row_is_complete(existing.get(row["id"]))]
+    if not pending:
+        return [existing[row["id"]] for row in rows]
+
     llm = build_ragas_llm(api_key, model=model)
     metrics = build_ragas_metrics(llm)
+
+    def _on_row(scored: dict) -> None:
+        if checkpoint_path is not None:
+            append_scored_row(checkpoint_path, scored)
+        existing[scored["id"]] = scored
+        if checkpoint_callback is not None:
+            checkpoint_callback(scored)
+
     try:
         import nest_asyncio
 
         nest_asyncio.apply()
     except ImportError:
         pass
-    return asyncio.run(
+    scored_rows = asyncio.run(
         score_ragas_rows_async(
-            rows,
+            pending,
             metrics,
             concurrency=concurrency,
             min_interval_seconds=min_interval_seconds,
             max_retries=max_retries,
             retry_delay_seconds=retry_delay_seconds,
             raise_exceptions=raise_exceptions,
+            on_row_scored=_on_row,
         )
     )
+    for row in scored_rows:
+        existing[row["id"]] = row
+    return [existing[row["id"]] for row in rows if row["id"] in existing]
 
 
 def write_ragas_csv(path: str | Path, rows: Sequence[Mapping]) -> Path:
