@@ -136,7 +136,7 @@ def test_find_invalid_citations_flags_zero_and_out_of_range():
     assert find_invalid_citations("x [1] [0] [7] [7] [3]", 3) == [0, 7]
 
 
-def test_format_sources_markdown_dedupes_pages_and_builds_urls():
+def test_format_sources_markdown_numbers_every_context_chunk():
     candidates = [
         make_candidate(0, page="Zenith", section="Stats"),
         make_candidate(1, page="Zenith", section="Crafting"),
@@ -146,13 +146,33 @@ def test_format_sources_markdown_dedupes_pages_and_builds_urls():
             section="Mage",
             url="https://terraria.wiki.gg/wiki/Guide:Class_setups",
         ),
+        make_candidate(3, page="Zenith", section="Zenith"),
+        make_candidate(4, page="Cloud in a Bottle", section="Crafting"),
     ]
     markdown = format_sources_markdown(candidates)
     lines = markdown.splitlines()
     assert lines == [
-        "- [Zenith](https://terraria.wiki.gg/wiki/Zenith)",
-        "- [Guide:Class setups](https://terraria.wiki.gg/wiki/Guide:Class_setups)",
+        "- **[1]** [Zenith — Stats](https://terraria.wiki.gg/wiki/Zenith)",
+        "- **[2]** [Zenith — Crafting](https://terraria.wiki.gg/wiki/Zenith)",
+        "- **[3]** [Guide:Class setups — Mage](https://terraria.wiki.gg/wiki/Guide:Class_setups)",
+        "- **[4]** [Zenith](https://terraria.wiki.gg/wiki/Zenith)",
+        "- **[5]** [Cloud in a Bottle — Crafting](https://terraria.wiki.gg/wiki/Cloud_in_a_Bottle)",
     ]
+
+
+def test_format_sources_markdown_always_has_entries_for_cited_indices():
+    candidates = [
+        make_candidate(0, page="Crystal Ball", section="Crystal Ball"),
+        make_candidate(1, page="Crystal Ball", section="Crystal Ball"),
+        make_candidate(2, page="Crystal", section="Crystal"),
+        make_candidate(3, page="Recipes", section="Crystal Ball"),
+        make_candidate(4, page="Cloud in a Bottle", section="Crafting"),
+    ]
+    lines = format_sources_markdown(candidates).splitlines()
+    assert len(lines) == 5
+    for index, line in enumerate(lines, start=1):
+        assert line.startswith(f"- **[{index}]** ")
+    assert "[5]" in lines[4]
 
 
 def test_citation_summary():

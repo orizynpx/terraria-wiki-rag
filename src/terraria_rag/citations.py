@@ -35,15 +35,20 @@ def find_invalid_citations(text: str, max_index: int) -> list[int]:
 
 
 def format_sources_markdown(candidates: Sequence[Candidate]) -> str:
-    """Deduplicated clickable source list (one bullet per page URL)."""
-    seen: set[str] = set()
+    """Numbered clickable source list aligned with ``[Source n]`` contexts.
+
+    Each selected chunk keeps its 1-based source number even when multiple
+    chunks come from the same page, so every ``[n]`` marker in an answer maps
+    to exactly one listed source.
+    """
     lines: list[str] = []
-    for candidate in candidates:
+    for index, candidate in enumerate(candidates, start=1):
         url = candidate.url or build_url(candidate.page_title)
-        if url in seen:
-            continue
-        seen.add(url)
-        lines.append(f"- [{candidate.page_title}]({url})")
+        label = candidate.page_title
+        section = candidate.section_title.strip()
+        if section and section != candidate.page_title:
+            label = f"{label} — {section}"
+        lines.append(f"- **[{index}]** [{label}]({url})")
     return "\n".join(lines)
 
 

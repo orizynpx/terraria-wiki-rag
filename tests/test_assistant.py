@@ -73,6 +73,7 @@ def test_rag_assistant_combines_retrieval_generation_and_sources(monkeypatch):
     assert result.answer == "190 damage [1]"
     assert result.citations == (1,)
     assert "https://terraria.wiki.gg/wiki/Zenith" in result.sources_markdown
+    assert "**[1]**" in result.sources_markdown
     assert result.trace is fake_trace
 
 
