@@ -51,6 +51,13 @@ Create private datasets for:
    - Cell 2/3 reuse the attached parse artifacts when present.
    - `RAGAS_LIMIT = 5` keeps the Ragas check quota-safe; set to `None` for the
      full run.
+   - The next cell optionally scores `answer_accuracy` as a supplementary
+     metric using separate `ragas_extra_rows.jsonl` / `ragas_extra_scores.csv`
+     files. It does not touch or recompute the baseline four metrics. Set
+     `RAGAS_EXTRA_LIMIT = 5` for a smoke test, then `None` for all 35 rows.
+   - To add the supplementary metric to an existing run, stay in the same
+     kernel (do not rerun the config cell, which creates a new `RUN_ID`) and
+     run only the supplementary Ragas cell.
    - `RUN_INTERACTIVE_CHAT = False` by default; set `True` and run the final
      chat cell for independent Q&A.
    - `CHAT_MODE = "gradio"` (default) launches a Gradio UI with `share=True`,

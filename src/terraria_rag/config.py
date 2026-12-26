@@ -71,10 +71,12 @@ INDEX_MANIFEST_FILENAME = "index_manifest.json"
 VECTORS_FILENAME = "chunk_vectors.npy"
 EMBED_PROGRESS_FILENAME = "embedding_progress.json"
 RAGAS_ROWS_FILENAME = "ragas_rows.jsonl"
+RAGAS_EXTRA_ROWS_FILENAME = "ragas_extra_rows.jsonl"
 
 EVAL_RESULTS_FILENAME = "eval_results.json"
 RETRIEVAL_DEBUG_FILENAME = "retrieval_debug.json"
 RAGAS_SCORES_FILENAME = "ragas_scores.csv"
+RAGAS_EXTRA_SCORES_FILENAME = "ragas_extra_scores.csv"
 RUN_INDEX_FILENAME = "index.csv"
 RUN_CONFIG_FILENAME = "config.json"
 

@@ -11,6 +11,7 @@ from terraria_rag.ragas_eval import (
     build_ragas_input_rows,
     row_is_complete,
     run_ragas_evaluation,
+    run_ragas_extra_evaluation,
     score_ragas_rows_async,
     write_ragas_csv,
 )
@@ -118,6 +119,35 @@ def test_row_is_complete_requires_all_finite_metrics():
     assert row_is_complete(complete)
     assert not row_is_complete(dict(complete, factual_correctness=float("nan")))
     assert not row_is_complete({"id": "q01", "faithfulness": 1.0})
+    extra_only = {"id": "q01", "answer_accuracy": 1.0}
+    assert not row_is_complete(extra_only)
+    assert row_is_complete(
+        extra_only, metric_names=ragas_eval.RAGAS_EXTRA_METRIC_NAMES
+    )
+    assert not row_is_complete(
+        {"id": "q01", "answer_accuracy": float("nan")},
+        metric_names=ragas_eval.RAGAS_EXTRA_METRIC_NAMES,
+    )
+
+
+def test_score_ragas_rows_routes_answer_accuracy_inputs():
+    rows = [
+        {
+            "id": "q01",
+            "question": "Q1",
+            "answer": "A1",
+            "ground_truth": "G1",
+            "contexts": ["C1"],
+        }
+    ]
+    metric = FakeMetric(0.75)
+    scored = asyncio.run(
+        score_ragas_rows_async(rows, {"answer_accuracy": metric}, concurrency=1)
+    )
+    assert scored[0]["answer_accuracy"] == 0.75
+    assert metric.calls == [
+        {"user_input": "Q1", "response": "A1", "reference": "G1"}
+    ]
 
 
 class PooledLLM:
@@ -323,6 +353,121 @@ def test_run_ragas_evaluation_resumes_completed_checkpoint_rows(tmp_path, monkey
     )
     assert [row["id"] for row in result2] == ["q01", "q02"]
     assert called == []
+
+
+def test_run_ragas_extra_evaluation_is_separate_and_resumable(tmp_path, monkeypatch):
+    checkpoint = tmp_path / "ragas_extra_rows.jsonl"
+    judge_model = ragas_eval.JUDGE_MODEL
+    completed_extra = {
+        "id": "q01",
+        "question": "Q1",
+        "answer_accuracy": 1.0,
+        "judge_model": judge_model,
+        "metric_set": "answer_accuracy",
+    }
+    baseline_only = {
+        "id": "q02",
+        "question": "Q2",
+        "judge_model": judge_model,
+        "faithfulness": 1.0,
+        "context_precision": 0.9,
+        "context_recall": 1.0,
+        "factual_correctness": 0.7,
+    }
+    checkpoint.write_text(
+        json.dumps(completed_extra) + "\n" + json.dumps(baseline_only) + "\n",
+        encoding="utf-8",
+    )
+    baseline_checkpoint = tmp_path / "ragas_rows.jsonl"
+    baseline_text = json.dumps(baseline_only) + "\n"
+    baseline_checkpoint.write_text(baseline_text, encoding="utf-8")
+    eval_results = [
+        {
+            "id": row["id"],
+            "question": row["question"],
+            "answer": "A",
+            "ground_truth": "G",
+            "answerable": True,
+            "contexts": ["C"],
+        }
+        for row in (completed_extra, baseline_only)
+    ]
+    monkeypatch.setattr(ragas_eval, "build_ragas_llm", lambda api_key, model: object())
+    monkeypatch.setattr(
+        ragas_eval,
+        "build_ragas_extra_metrics",
+        lambda llm: {"answer_accuracy": FakeMetric(0.75)},
+    )
+    synced = []
+    result = run_ragas_extra_evaluation(
+        eval_results,
+        api_key="unused",
+        checkpoint_path=checkpoint,
+        checkpoint_callback=lambda row: synced.append(row["id"]),
+    )
+    assert [row["id"] for row in result] == ["q01", "q02"]
+    assert result[0]["answer_accuracy"] == 1.0  # reused, not rescored
+    assert result[1]["answer_accuracy"] == 0.75  # baseline row is not complete
+    assert result[1]["judge_model"] == judge_model
+    assert result[1]["metric_set"] == "answer_accuracy"
+    assert "faithfulness" not in result[1]
+    assert synced == ["q02"]
+    assert baseline_checkpoint.read_text(encoding="utf-8") == baseline_text
+
+    monkeypatch.setattr(
+        ragas_eval,
+        "build_ragas_extra_metrics",
+        lambda llm: (_ for _ in ()).throw(AssertionError("should not rebuild metrics")),
+    )
+    called = []
+    result2 = run_ragas_extra_evaluation(
+        eval_results,
+        api_key="unused",
+        checkpoint_path=checkpoint,
+        checkpoint_callback=lambda row: called.append(row["id"]),
+    )
+    assert [row["id"] for row in result2] == ["q01", "q02"]
+    assert called == []
+
+
+@pytest.mark.parametrize("old_judge_model", ["gemini-3.5-flash-lite", None])
+def test_run_ragas_extra_evaluation_does_not_mix_judge_models(
+    tmp_path, monkeypatch, old_judge_model
+):
+    checkpoint = tmp_path / "ragas_extra_rows.jsonl"
+    old_row = {
+        "id": "q01",
+        "question": "Q1",
+        "answer_accuracy": 1.0,
+        "metric_set": "answer_accuracy",
+    }
+    if old_judge_model is not None:
+        old_row["judge_model"] = old_judge_model
+    checkpoint.write_text(json.dumps(old_row) + "\n", encoding="utf-8")
+    eval_results = [
+        {
+            "id": "q01",
+            "question": "Q1",
+            "answer": "A",
+            "ground_truth": "G",
+            "answerable": True,
+            "contexts": ["C"],
+        }
+    ]
+    monkeypatch.setattr(ragas_eval, "build_ragas_llm", lambda api_key, model: object())
+    monkeypatch.setattr(
+        ragas_eval,
+        "build_ragas_extra_metrics",
+        lambda llm: {"answer_accuracy": FakeMetric(0.8)},
+    )
+    result = run_ragas_extra_evaluation(
+        eval_results,
+        api_key="unused",
+        model="gemma-4-26b-a4b-it",
+        checkpoint_path=checkpoint,
+    )
+    assert result[0]["judge_model"] == "gemma-4-26b-a4b-it"
+    assert result[0]["answer_accuracy"] == 0.8
 
 
 def test_retryable_error_detection_uses_status_and_cause_chain():

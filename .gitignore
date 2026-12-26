@@ -24,3 +24,4 @@ ragas_results*.csv
 # Docs
 AGENTS.md
 opencode.json
+docs/

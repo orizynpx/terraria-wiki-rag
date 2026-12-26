@@ -29,7 +29,7 @@ Everything runs top-to-bottom in one Colab notebook on a T4 runtime:
 | Embed + build LanceDB | `lancedb.tar.gz`, `index_manifest.json` |
 | Retrieve + rerank (40 queries) | `retrieval_results.json`, `retrieval_debug.json` |
 | Generate cited answers | `eval_results.json` |
-| Summary + Ragas | `ragas_scores.csv`, per-tier retrieval metrics |
+| Summary + Ragas | `ragas_scores.csv`, optional `ragas_extra_scores.csv`, per-tier retrieval metrics |
 
 The Drive project root is `/content/drive/MyDrive/RAG/terraria-wiki-rag/`:
 
@@ -39,7 +39,8 @@ data/processed/                                     # chunks.parquet, aliases.pa
                                                     # parse_manifest.json, lancedb.tar.gz,
                                                     # index_manifest.json
 runs/<run_id>/                                      # eval_results.json, retrieval_debug.json,
-                                                    # ragas_scores.csv, config.json
+                                                    # ragas_scores.csv, ragas_extra_scores.csv,
+                                                    # config.json
 notebooks/                                          # unused; notebook code lives in Git
 ```
 

@@ -35,6 +35,10 @@ RAGAS_METRIC_NAMES = (
     "factual_correctness",
 )
 
+# Supplementary metrics scored in a separate checkpoint/CSV so adding them
+# never recomputes or overwrites the four-metric baseline.
+RAGAS_EXTRA_METRIC_NAMES = ("answer_accuracy",)
+
 _RETRYABLE_STATUS_CODES = frozenset({408, 409, 425, 429, 500, 502, 503, 504})
 _RETRYABLE_EXCEPTION_NAMES = frozenset(
     {
@@ -232,6 +236,15 @@ def build_ragas_metrics(llm) -> dict:
     }
 
 
+def build_ragas_extra_metrics(llm) -> dict:
+    """Instantiate supplementary LLM-only metrics scored separately."""
+    from ragas.metrics.collections import AnswerAccuracy
+
+    return {
+        "answer_accuracy": AnswerAccuracy(llm=llm),
+    }
+
+
 async def _score_metric(name: str, metric, row: Mapping):
     if name == "faithfulness":
         return await metric.ascore(
@@ -253,6 +266,12 @@ async def _score_metric(name: str, metric, row: Mapping):
         )
     if name == "factual_correctness":
         return await metric.ascore(
+            response=row["answer"],
+            reference=row["ground_truth"],
+        )
+    if name == "answer_accuracy":
+        return await metric.ascore(
+            user_input=row["question"],
             response=row["answer"],
             reference=row["ground_truth"],
         )
@@ -429,12 +448,17 @@ def _collect_api_keys(
     return keys
 
 
-def _row_matches_model(row: Mapping | None, model: str) -> bool:
+def _row_matches_model(
+    row: Mapping | None,
+    model: str,
+    *,
+    metric_names: Sequence[str] = RAGAS_METRIC_NAMES,
+) -> bool:
     """True when a complete checkpoint row was scored by ``model``.
 
     Untagged rows are never reused because their judge model is unknown.
     """
-    if not row_is_complete(row):
+    if not row_is_complete(row, metric_names=metric_names):
         return False
     return row.get("judge_model") == model
 
@@ -468,11 +492,15 @@ def append_scored_row(path: str | Path, row: Mapping) -> None:
         handle.flush()
 
 
-def row_is_complete(row: Mapping | None) -> bool:
+def row_is_complete(
+    row: Mapping | None,
+    *,
+    metric_names: Sequence[str] = RAGAS_METRIC_NAMES,
+) -> bool:
     """True when a checkpoint row has finite scores for every required metric."""
     if not row:
         return False
-    for name in RAGAS_METRIC_NAMES:
+    for name in metric_names:
         value = row.get(name)
         if not isinstance(value, (int, float)) or not math.isfinite(float(value)):
             return False
@@ -554,6 +582,80 @@ async def score_ragas_rows_async(
     return list(await asyncio.gather(*(score_row(row) for row in rows)))
 
 
+def _run_ragas_metric_set(
+    eval_results: Sequence[Mapping],
+    *,
+    metric_names: Sequence[str],
+    build_metrics: Callable[[object], dict],
+    metric_set: str | None = None,
+    api_key: str | Sequence[str] | None = None,
+    api_keys: Sequence[str] | None = None,
+    model: str = JUDGE_MODEL,
+    answerable_only: bool = True,
+    concurrency: int = 1,
+    min_interval_seconds: float = 5.0,
+    max_retries: int = 3,
+    retry_delay_seconds: float = 30.0,
+    raise_exceptions: bool = False,
+    checkpoint_path: str | Path | None = None,
+    resume: bool = True,
+    checkpoint_callback: Callable[[dict], None] | None = None,
+) -> list[dict]:
+    rows = build_ragas_input_rows(eval_results, answerable_only=answerable_only)
+    if not rows:
+        return []
+    existing = {}
+    if checkpoint_path is not None and resume:
+        existing = load_scored_rows(checkpoint_path)
+    pending = [
+        row
+        for row in rows
+        if not _row_matches_model(
+            existing.get(row["id"]), model, metric_names=metric_names
+        )
+    ]
+    if not pending:
+        return [existing[row["id"]] for row in rows]
+
+    keys = _collect_api_keys(api_key=api_key, api_keys=api_keys)
+    if not keys:
+        raise ValueError("at least one API key is required to score Ragas rows")
+
+    # Instructor logs each API failure as a raw ERROR before wrapping it; we
+    # report retries/failures with the wrapped cause and status ourselves.
+    logging.getLogger("instructor").setLevel(logging.CRITICAL)
+
+    llms = [build_ragas_llm(key, model=model) for key in keys]
+    llm = _KeyPoolLLM(llms) if len(llms) > 1 else llms[0]
+    metrics = build_metrics(llm)
+
+    def _on_row(scored: dict) -> None:
+        scored["judge_model"] = model
+        if metric_set is not None:
+            scored["metric_set"] = metric_set
+        if checkpoint_path is not None:
+            append_scored_row(checkpoint_path, scored)
+        existing[scored["id"]] = scored
+        if checkpoint_callback is not None:
+            checkpoint_callback(scored)
+
+    scored_rows = _run_coroutine(
+        score_ragas_rows_async(
+            pending,
+            metrics,
+            concurrency=concurrency,
+            min_interval_seconds=min_interval_seconds,
+            max_retries=max_retries,
+            retry_delay_seconds=retry_delay_seconds,
+            raise_exceptions=raise_exceptions,
+            on_row_scored=_on_row,
+        )
+    )
+    for row in scored_rows:
+        existing[row["id"]] = row
+    return [existing[row["id"]] for row in rows if row["id"] in existing]
+
+
 def run_ragas_evaluation(
     eval_results: Sequence[Mapping],
     *,
@@ -577,53 +679,66 @@ def run_ragas_evaluation(
     Checkpoint rows scored by a different ``model`` are not reused, so a run
     never mixes scores from different judges.
     """
-    rows = build_ragas_input_rows(eval_results, answerable_only=answerable_only)
-    if not rows:
-        return []
-    existing = {}
-    if checkpoint_path is not None and resume:
-        existing = load_scored_rows(checkpoint_path)
-    pending = [
-        row for row in rows if not _row_matches_model(existing.get(row["id"]), model)
-    ]
-    if not pending:
-        return [existing[row["id"]] for row in rows]
-
-    keys = _collect_api_keys(api_key=api_key, api_keys=api_keys)
-    if not keys:
-        raise ValueError("at least one API key is required to score Ragas rows")
-
-    # Instructor logs each API failure as a raw ERROR before wrapping it; we
-    # report retries/failures with the wrapped cause and status ourselves.
-    logging.getLogger("instructor").setLevel(logging.CRITICAL)
-
-    llms = [build_ragas_llm(key, model=model) for key in keys]
-    llm = _KeyPoolLLM(llms) if len(llms) > 1 else llms[0]
-    metrics = build_ragas_metrics(llm)
-
-    def _on_row(scored: dict) -> None:
-        scored["judge_model"] = model
-        if checkpoint_path is not None:
-            append_scored_row(checkpoint_path, scored)
-        existing[scored["id"]] = scored
-        if checkpoint_callback is not None:
-            checkpoint_callback(scored)
-
-    scored_rows = _run_coroutine(
-        score_ragas_rows_async(
-            pending,
-            metrics,
-            concurrency=concurrency,
-            min_interval_seconds=min_interval_seconds,
-            max_retries=max_retries,
-            retry_delay_seconds=retry_delay_seconds,
-            raise_exceptions=raise_exceptions,
-            on_row_scored=_on_row,
-        )
+    return _run_ragas_metric_set(
+        eval_results,
+        metric_names=RAGAS_METRIC_NAMES,
+        build_metrics=build_ragas_metrics,
+        api_key=api_key,
+        api_keys=api_keys,
+        model=model,
+        answerable_only=answerable_only,
+        concurrency=concurrency,
+        min_interval_seconds=min_interval_seconds,
+        max_retries=max_retries,
+        retry_delay_seconds=retry_delay_seconds,
+        raise_exceptions=raise_exceptions,
+        checkpoint_path=checkpoint_path,
+        resume=resume,
+        checkpoint_callback=checkpoint_callback,
     )
-    for row in scored_rows:
-        existing[row["id"]] = row
-    return [existing[row["id"]] for row in rows if row["id"] in existing]
+
+
+def run_ragas_extra_evaluation(
+    eval_results: Sequence[Mapping],
+    *,
+    api_key: str | Sequence[str] | None = None,
+    api_keys: Sequence[str] | None = None,
+    model: str = JUDGE_MODEL,
+    answerable_only: bool = True,
+    concurrency: int = 1,
+    min_interval_seconds: float = 5.0,
+    max_retries: int = 3,
+    retry_delay_seconds: float = 30.0,
+    raise_exceptions: bool = False,
+    checkpoint_path: str | Path | None = None,
+    resume: bool = True,
+    checkpoint_callback: Callable[[dict], None] | None = None,
+) -> list[dict]:
+    """Score supplementary Ragas metrics without touching baseline results.
+
+    Uses its own checkpoint (expected at ``RAGAS_EXTRA_ROWS_FILENAME``), tags
+    rows with ``judge_model`` and ``metric_set``, and only checks completeness
+    for the supplementary metric names. Existing baseline files are never read
+    or written here.
+    """
+    return _run_ragas_metric_set(
+        eval_results,
+        metric_names=RAGAS_EXTRA_METRIC_NAMES,
+        build_metrics=build_ragas_extra_metrics,
+        metric_set=",".join(RAGAS_EXTRA_METRIC_NAMES),
+        api_key=api_key,
+        api_keys=api_keys,
+        model=model,
+        answerable_only=answerable_only,
+        concurrency=concurrency,
+        min_interval_seconds=min_interval_seconds,
+        max_retries=max_retries,
+        retry_delay_seconds=retry_delay_seconds,
+        raise_exceptions=raise_exceptions,
+        checkpoint_path=checkpoint_path,
+        resume=resume,
+        checkpoint_callback=checkpoint_callback,
+    )
 
 
 def _run_coroutine(coroutine):
