@@ -33,9 +33,12 @@ Create private datasets for:
 - **Accelerator:** GPU (T4 x2 or similar; the pipeline uses one device).
 - **Internet:** On (needed for Git clone, pip installs, and Hugging Face model
   downloads). Kaggle may require phone verification to enable internet.
-- **Secrets:** Add `GEMINI_API_KEY` (and optionally `GOOGLE_API_KEY`) under
-  **Add-ons → Secrets**. The Ragas cell checks `kaggle_secrets.UserSecretsClient`
-  in addition to Colab secrets and environment variables.
+- **Secrets:** Add `GEMINI_API_KEY` and optionally `GEMINI_API_KEY_1` through
+  `GEMINI_API_KEY_5` (separate Google Cloud projects, for quota rotation) under
+  **Add-ons → Secrets**. `GOOGLE_API_KEY` is still accepted as a fallback. The
+  Ragas cell checks `kaggle_secrets.UserSecretsClient` in addition to Colab
+  secrets and environment variables. Judge model is chosen with `JUDGE_MODEL`
+  in the notebook config cell.
 
 ## 3. Run
 

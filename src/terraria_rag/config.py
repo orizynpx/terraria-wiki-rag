@@ -222,12 +222,22 @@ LLM_TEMPERATURE = 0.0
 LLM_TOP_P = 0.9
 LLM_MAX_TOKENS = 1024
 
-JUDGE_MODEL = "gemma-4-26b-a4b-it"
+JUDGE_MODEL = "gemini-3.5-flash-lite"
 JUDGE_EMBEDDING_MODEL = "gemini-embedding-001"
 
-# Colab secret names checked for the Gemini API key (new name first).
+# Colab/Kaggle secret names checked for the Gemini API key(s), in order.
+# ``GEMINI_API_KEY`` is the single-key legacy name; ``GEMINI_API_KEY_1..5``
+# let one run rotate across separate Google Cloud projects.
 GOOGLE_API_KEY_SECRET = "GEMINI_API_KEY"
-GOOGLE_API_KEY_SECRET_NAMES = ("GEMINI_API_KEY", "GOOGLE_API_KEY")
+GOOGLE_API_KEY_SECRET_NAMES = (
+    "GEMINI_API_KEY",
+    "GEMINI_API_KEY_1",
+    "GEMINI_API_KEY_2",
+    "GEMINI_API_KEY_3",
+    "GEMINI_API_KEY_4",
+    "GEMINI_API_KEY_5",
+    "GOOGLE_API_KEY",
+)
 
 # ---------------------------------------------------------------------------
 # Evaluation

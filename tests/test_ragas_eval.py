@@ -4,6 +4,8 @@ import sys
 import types
 from types import SimpleNamespace
 
+import pytest
+
 from terraria_rag import ragas_eval
 from terraria_rag.ragas_eval import (
     build_ragas_input_rows,
@@ -118,11 +120,144 @@ def test_row_is_complete_requires_all_finite_metrics():
     assert not row_is_complete({"id": "q01", "faithfulness": 1.0})
 
 
+class PooledLLM:
+    def __init__(self, outcomes):
+        self.outcomes = list(outcomes)
+        self.calls = 0
+
+    async def agenerate(self, prompt, response_model):
+        self.calls += 1
+        outcome = self.outcomes.pop(0)
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+
+def test_key_pool_rotates_on_rate_limit_and_honors_retry_delay():
+    first = PooledLLM(
+        [
+            StatusError("429 RESOURCE_EXHAUSTED retryDelay': '42s'", status_code=429),
+            "should-not-be-used",
+        ]
+    )
+    second = PooledLLM(["ok", "ok2"])
+    pool = ragas_eval._KeyPoolLLM([first, second])
+
+    assert asyncio.run(pool.agenerate("prompt", object)) == "ok"
+    assert asyncio.run(pool.agenerate("prompt", object)) == "ok2"
+    assert first.calls == 1
+    assert second.calls == 2
+
+
+def test_key_pool_disables_daily_exhausted_key_for_rest_of_run():
+    first = PooledLLM(
+        [
+            StatusError("Quota exceeded: requests per day limit", status_code=429),
+            "should-not-be-used",
+        ]
+    )
+    second = PooledLLM(["ok", "ok2"])
+    pool = ragas_eval._KeyPoolLLM([first, second])
+
+    assert asyncio.run(pool.agenerate("prompt", object)) == "ok"
+    assert asyncio.run(pool.agenerate("prompt", object)) == "ok2"
+    assert first.calls == 1
+
+
+def test_key_pool_does_not_rotate_on_503():
+    first = PooledLLM([StatusError("503 UNAVAILABLE", status_code=503)])
+    second = PooledLLM(["ok"] * 3)
+    pool = ragas_eval._KeyPoolLLM([first, second])
+
+    with pytest.raises(StatusError):
+        asyncio.run(pool.agenerate("prompt", object))
+    assert second.calls == 0
+
+
+def test_strip_thought_text_and_payload():
+    stripped = ragas_eval._strip_thought_text(
+        '<thought>reasoning</thought>\n{"statements": []}'
+    )
+    assert stripped == '{"statements": []}'
+    assert (
+        ragas_eval._strip_thought_text('<thought>reasoning without braces\n{"a": 2}')
+        == '{"a": 2}'
+    )
+    assert ragas_eval._strip_thought_text('{"a": 1}') == '{"a": 1}'
+
+    payload = {
+        "choices": [
+            {"message": {"content": '<thought>plan</thought>\n{"a": 1}'}},
+            {"message": {"content": '{"b": 2}'}},
+        ]
+    }
+    assert ragas_eval._strip_thought_payload(payload)
+    assert payload["choices"][0]["message"]["content"] == '{"a": 1}'
+    assert payload["choices"][1]["message"]["content"] == '{"b": 2}'
+
+
+@pytest.mark.parametrize("old_judge_model", ["gemini-3.5-flash-lite", None])
+def test_run_ragas_evaluation_does_not_mix_judge_models(
+    tmp_path, monkeypatch, old_judge_model
+):
+    checkpoint = tmp_path / "ragas_rows.jsonl"
+    old_row = {
+        "id": "q01",
+        "question": "Q1",
+        "faithfulness": 1.0,
+        "context_precision": 0.9,
+        "context_recall": 1.0,
+        "factual_correctness": 0.7,
+    }
+    if old_judge_model is not None:
+        old_row["judge_model"] = old_judge_model
+    checkpoint.write_text(json.dumps(old_row) + "\n", encoding="utf-8")
+    eval_results = [
+        {
+            "id": "q01",
+            "question": "Q1",
+            "answer": "A",
+            "ground_truth": "G",
+            "answerable": True,
+            "contexts": ["C"],
+        }
+    ]
+    built = []
+    monkeypatch.setattr(
+        ragas_eval,
+        "build_ragas_llm",
+        lambda api_key, model: built.append((api_key, model)) or object(),
+    )
+    seen_llms = []
+
+    def fake_metrics(llm):
+        seen_llms.append(llm)
+        return {name: FakeMetric(0.8) for name in ragas_eval.RAGAS_METRIC_NAMES}
+
+    monkeypatch.setattr(ragas_eval, "build_ragas_metrics", fake_metrics)
+
+    result = run_ragas_evaluation(
+        eval_results,
+        api_keys=["key-a", "key-b"],
+        model="gemma-4-26b-a4b-it",
+        checkpoint_path=checkpoint,
+    )
+    assert built == [
+        ("key-a", "gemma-4-26b-a4b-it"),
+        ("key-b", "gemma-4-26b-a4b-it"),
+    ]
+    assert isinstance(seen_llms[0], ragas_eval._KeyPoolLLM)
+    assert result[0]["judge_model"] == "gemma-4-26b-a4b-it"
+    assert result[0]["faithfulness"] == 0.8
+
+
 def test_run_ragas_evaluation_resumes_completed_checkpoint_rows(tmp_path, monkeypatch):
     checkpoint = tmp_path / "ragas_rows.jsonl"
+    judge_model = ragas_eval.JUDGE_MODEL
     completed = {
         "id": "q01",
         "question": "Q1",
+        "judge_model": judge_model,
         "faithfulness": 1.0,
         "context_precision": 0.9,
         "context_recall": 1.0,
@@ -131,6 +266,7 @@ def test_run_ragas_evaluation_resumes_completed_checkpoint_rows(tmp_path, monkey
     failed = {
         "id": "q02",
         "question": "Q2",
+        "judge_model": judge_model,
         "faithfulness": float("nan"),
         "context_precision": 0.5,
         "context_recall": 0.5,
@@ -296,6 +432,39 @@ def test_build_ragas_llm_uses_openai_compatible_gemini_endpoint(monkeypatch):
     assert model == "gemini-test"
     assert factory_kwargs["provider"] == "openai"
     assert factory_kwargs["client"] is captured["client"]
+    assert factory_kwargs["max_tokens"] == 2048
+
+
+def test_build_ragas_llm_disables_and_strips_gemma_thinking(monkeypatch):
+    captured = {}
+    sentinel_client = object()
+
+    class FakeOpenAI:
+        def __init__(self, **kwargs):
+            captured["client_kwargs"] = kwargs
+
+    def fake_llm_factory(model, **kwargs):
+        captured["factory"] = (model, kwargs)
+        return object()
+
+    fake_openai = types.ModuleType("openai")
+    fake_openai.OpenAI = FakeOpenAI
+    fake_ragas = types.ModuleType("ragas")
+    fake_ragas_llms = types.ModuleType("ragas.llms")
+    fake_ragas_llms.llm_factory = fake_llm_factory
+    fake_ragas.llms = fake_ragas_llms
+
+    monkeypatch.setitem(sys.modules, "openai", fake_openai)
+    monkeypatch.setitem(sys.modules, "ragas", fake_ragas)
+    monkeypatch.setitem(sys.modules, "ragas.llms", fake_ragas_llms)
+    monkeypatch.setattr(
+        ragas_eval, "_make_thought_stripping_http_client", lambda: sentinel_client
+    )
+
+    ragas_eval.build_ragas_llm("secret-key", model="gemma-4-26b-a4b-it")
+    assert captured["client_kwargs"]["http_client"] is sentinel_client
+    factory_kwargs = captured["factory"][1]
+    assert factory_kwargs["extra_body"] == {"reasoning_effort": "minimal"}
     assert factory_kwargs["max_tokens"] == 2048
 
 

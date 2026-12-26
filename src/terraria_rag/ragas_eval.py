@@ -9,6 +9,7 @@ import logging
 import math
 import re
 import threading
+import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from pathlib import Path
 
@@ -50,6 +51,19 @@ _RETRYABLE_PHRASE_RE = re.compile(
     r"connection (?:reset|error|refused)|overloaded",
     re.IGNORECASE,
 )
+_RATE_LIMIT_RE = re.compile(
+    r"RESOURCE_EXHAUSTED|RATE_LIMIT|TOO_MANY_REQUESTS|"
+    r"rate[ _-]?limit|quota exceeded|requests? per minute|requests? per day",
+    re.IGNORECASE,
+)
+_DAILY_QUOTA_RE = re.compile(
+    r"per[\s_-]?day|PerDay|\bRPD\b|requests? per day", re.IGNORECASE
+)
+_RETRY_DELAY_RE = re.compile(
+    r"retryDelay'?\s*[:=]\s*'?(\d+(?:\.\d+)?)s", re.IGNORECASE
+)
+_RETRY_IN_RE = re.compile(r"retry in\s+(\d+(?:\.\d+)?)s", re.IGNORECASE)
+_THOUGHT_BLOCK_RE = re.compile(r"<thought>(.*?)</thought>", re.DOTALL)
 
 
 def build_ragas_input_rows(
@@ -74,6 +88,91 @@ def build_ragas_input_rows(
     return rows
 
 
+def _is_gemma4_model(model: str) -> bool:
+    return "gemma-4" in model.lower()
+
+
+def _strip_thought_text(text: str) -> str:
+    """Remove Gemma 4 ``<thought>...</thought>`` blocks from response content."""
+    if not text or "<thought>" not in text:
+        return text
+    cleaned = _THOUGHT_BLOCK_RE.sub("", text)
+    while "<thought>" in cleaned:
+        start = cleaned.index("<thought>")
+        rest = cleaned[start + len("<thought>") :]
+        end = rest.find("</thought>")
+        if end != -1:
+            cleaned = cleaned[:start] + rest[end + len("</thought>") :]
+            continue
+        # Truncated/unclosed thought block: keep the JSON that follows it.
+        json_start = re.search(r"[\{\[]", rest)
+        if json_start is not None:
+            cleaned = cleaned[:start] + rest[json_start.start() :]
+        else:
+            cleaned = cleaned[:start]
+    stripped = cleaned.strip()
+    return stripped if stripped else text
+
+
+def _strip_thought_payload(payload: object) -> bool:
+    """Strip thought blocks in-place from an OpenAI chat completion payload."""
+    if not isinstance(payload, dict):
+        return False
+    changed = False
+    choices = payload.get("choices")
+    if not isinstance(choices, list):
+        return False
+    for choice in choices:
+        if not isinstance(choice, dict):
+            continue
+        message = choice.get("message")
+        if not isinstance(message, dict):
+            continue
+        content = message.get("content")
+        if isinstance(content, str):
+            cleaned = _strip_thought_text(content)
+            if cleaned != content:
+                message["content"] = cleaned
+                changed = True
+    return changed
+
+
+def _make_thought_stripping_http_client():
+    """Return an httpx sync client that strips Gemma ``<thought>`` blocks."""
+    try:
+        import httpx
+    except ImportError:
+        return None
+
+    class _ThoughtStrippingTransport(httpx.HTTPTransport):
+        def handle_request(self, request):
+            response = super().handle_request(request)
+            content_type = response.headers.get("content-type", "").lower()
+            if "json" not in content_type:
+                return response
+            try:
+                raw = response.read()
+                payload = json.loads(raw)
+                if not _strip_thought_payload(payload):
+                    return response
+                body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+                headers = [
+                    (name, value)
+                    for name, value in response.headers.items()
+                    if name.lower() not in {"content-length", "content-encoding"}
+                ]
+                return httpx.Response(
+                    response.status_code,
+                    headers=headers,
+                    content=body,
+                    request=request,
+                )
+            except Exception:  # noqa: BLE001 - fall back to the raw response
+                return response
+
+    return httpx.Client(transport=_ThoughtStrippingTransport())
+
+
 def build_ragas_llm(api_key: str, model: str = JUDGE_MODEL):
     """Create a Ragas instructor LLM via Google AI Studio's OpenAI-compatible API.
 
@@ -81,17 +180,30 @@ def build_ragas_llm(api_key: str, model: str = JUDGE_MODEL):
     safety settings to Gemini. The OpenAI-compatible endpoint avoids that path,
     and client-side retries are disabled so our checkpointed retry loop owns
     backoff and error reporting.
+
+    Gemma 4 models think by default; their ``<thought>`` blocks break
+    Instructor's JSON parsing. Thinking is disabled via ``reasoning_effort``
+    (``minimal`` is Gemma 4's off level) and any residual thought block is
+    stripped from response content before parsing.
     """
     from openai import OpenAI
     from ragas.llms import llm_factory
 
-    client = OpenAI(
-        api_key=api_key,
-        base_url=GEMINI_OPENAI_BASE_URL,
-        max_retries=0,
-        timeout=120.0,
-    )
-    return llm_factory(model, provider="openai", client=client, max_tokens=2048)
+    client_kwargs: dict[str, object] = {
+        "api_key": api_key,
+        "base_url": GEMINI_OPENAI_BASE_URL,
+        "max_retries": 0,
+        "timeout": 120.0,
+    }
+    factory_kwargs: dict[str, object] = {"max_tokens": 2048}
+    if _is_gemma4_model(model):
+        factory_kwargs["extra_body"] = {"reasoning_effort": "minimal"}
+        http_client = _make_thought_stripping_http_client()
+        if http_client is not None:
+            client_kwargs["http_client"] = http_client
+
+    client = OpenAI(**client_kwargs)
+    return llm_factory(model, provider="openai", client=client, **factory_kwargs)
 
 
 def build_ragas_metrics(llm) -> dict:
@@ -202,6 +314,117 @@ def _format_error(exc: BaseException, *, max_chars: int = 2000) -> str:
     if len(text) > max_chars:
         return text[: max_chars - 3] + "..."
     return text
+
+
+def _is_rate_limit_error(exc: Exception) -> bool:
+    codes = _exception_status_codes(exc)
+    if codes:
+        return 429 in codes
+    message = "\n".join(str(item) for item in _iter_exception_chain(exc))
+    return bool(_RATE_LIMIT_RE.search(message))
+
+
+def _is_daily_quota_error(exc: Exception) -> bool:
+    message = "\n".join(str(item) for item in _iter_exception_chain(exc))
+    return bool(_DAILY_QUOTA_RE.search(message))
+
+
+def _retry_delay_seconds(exc: Exception) -> float | None:
+    message = "\n".join(str(item) for item in _iter_exception_chain(exc))
+    match = _RETRY_DELAY_RE.search(message) or _RETRY_IN_RE.search(message)
+    if match is None:
+        return None
+    return max(0.0, float(match.group(1)))
+
+
+class _KeyPoolLLM:
+    """Rotate across per-project Ragas LLMs when a key hits a rate limit.
+
+    429 quota errors are scoped per project, so moving to the next key restores
+    capacity. Other failures (notably model-wide 503 high-demand errors) are
+    raised immediately for the outer retry loop to handle with backoff.
+    """
+
+    def __init__(
+        self,
+        llms: Sequence[object],
+        *,
+        default_cooldown_seconds: float = 60.0,
+    ) -> None:
+        if not llms:
+            raise ValueError("at least one LLM is required")
+        self._llms = list(llms)
+        self._cooldown_until = [0.0] * len(self._llms)
+        self._cursor = 0
+        self._default_cooldown_seconds = default_cooldown_seconds
+
+    def _cool_down(self, index: int, exc: Exception) -> None:
+        delay = (
+            float("inf")
+            if _is_daily_quota_error(exc)
+            else (_retry_delay_seconds(exc) or self._default_cooldown_seconds)
+        )
+        self._cooldown_until[index] = time.monotonic() + delay
+        self._cursor = (index + 1) % len(self._llms)
+
+    async def agenerate(self, prompt: str, response_model):
+        count = len(self._llms)
+        start = self._cursor
+        order = [(start + offset) % count for offset in range(count)]
+        now = time.monotonic()
+        ready = [index for index in order if self._cooldown_until[index] <= now]
+        cooling = sorted(
+            (index for index in order if self._cooldown_until[index] > now),
+            key=lambda index: self._cooldown_until[index],
+        )
+        last_error: Exception | None = None
+        for index in ready + cooling:
+            try:
+                result = await self._llms[index].agenerate(prompt, response_model)  # type: ignore[attr-defined]
+            except Exception as exc:  # noqa: BLE001 - re-raised below when final
+                if not _is_rate_limit_error(exc):
+                    raise
+                last_error = exc
+                self._cool_down(index, exc)
+                continue
+            self._cursor = index
+            self._cooldown_until[index] = 0.0
+            return result
+        assert last_error is not None
+        raise last_error
+
+
+def _collect_api_keys(
+    *,
+    api_key: str | Sequence[str] | None = None,
+    api_keys: Sequence[str] | None = None,
+) -> list[str]:
+    raw: list[str] = []
+    if api_keys is not None:
+        raw.extend(api_keys)
+    if api_key is not None:
+        if isinstance(api_key, str):
+            raw.append(api_key)
+        else:
+            raw.extend(api_key)
+    keys: list[str] = []
+    seen: set[str] = set()
+    for value in raw:
+        key = str(value).strip() if value is not None else ""
+        if key and key not in seen:
+            seen.add(key)
+            keys.append(key)
+    return keys
+
+
+def _row_matches_model(row: Mapping | None, model: str) -> bool:
+    """True when a complete checkpoint row was scored by ``model``.
+
+    Untagged rows are never reused because their judge model is unknown.
+    """
+    if not row_is_complete(row):
+        return False
+    return row.get("judge_model") == model
 
 
 def load_scored_rows(path: str | Path) -> dict[str, dict]:
@@ -322,7 +545,8 @@ async def score_ragas_rows_async(
 def run_ragas_evaluation(
     eval_results: Sequence[Mapping],
     *,
-    api_key: str,
+    api_key: str | Sequence[str] | None = None,
+    api_keys: Sequence[str] | None = None,
     model: str = JUDGE_MODEL,
     answerable_only: bool = True,
     concurrency: int = 1,
@@ -334,25 +558,39 @@ def run_ragas_evaluation(
     resume: bool = True,
     checkpoint_callback: Callable[[dict], None] | None = None,
 ) -> list[dict]:
-    """Run Ragas metrics with optional per-row JSONL checkpoint/resume."""
+    """Run Ragas metrics with per-row checkpoint/resume and judge tagging.
+
+    Multiple API keys from separate Google Cloud projects can be supplied via
+    ``api_keys``; the evaluator rotates to another key on 429 quota errors.
+    Checkpoint rows scored by a different ``model`` are not reused, so a run
+    never mixes scores from different judges.
+    """
     rows = build_ragas_input_rows(eval_results, answerable_only=answerable_only)
     if not rows:
         return []
     existing = {}
     if checkpoint_path is not None and resume:
         existing = load_scored_rows(checkpoint_path)
-    pending = [row for row in rows if not row_is_complete(existing.get(row["id"]))]
+    pending = [
+        row for row in rows if not _row_matches_model(existing.get(row["id"]), model)
+    ]
     if not pending:
         return [existing[row["id"]] for row in rows]
+
+    keys = _collect_api_keys(api_key=api_key, api_keys=api_keys)
+    if not keys:
+        raise ValueError("at least one API key is required to score Ragas rows")
 
     # Instructor logs each API failure as a raw ERROR before wrapping it; we
     # report retries/failures with the wrapped cause and status ourselves.
     logging.getLogger("instructor").setLevel(logging.CRITICAL)
 
-    llm = build_ragas_llm(api_key, model=model)
+    llms = [build_ragas_llm(key, model=model) for key in keys]
+    llm = _KeyPoolLLM(llms) if len(llms) > 1 else llms[0]
     metrics = build_ragas_metrics(llm)
 
     def _on_row(scored: dict) -> None:
+        scored["judge_model"] = model
         if checkpoint_path is not None:
             append_scored_row(checkpoint_path, scored)
         existing[scored["id"]] = scored

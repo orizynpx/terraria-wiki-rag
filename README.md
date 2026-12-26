@@ -13,7 +13,8 @@ complete rather than a dense-only prototype:
 - **Qwen3-Reranker-0.6B** cross-encoder reranking before context selection.
 - **Qwen3.5-9B** (Q4_K_M, llama.cpp) for grounded generation with `[n]`
   citations and abstention/false-premise handling.
-- **Ragas** scoring offline on CPU with `gemma-4-31b-it`, plus
+- **Ragas** scoring offline on CPU with `gemini-3.5-flash-lite` (switchable to
+  Gemma 4 in the notebook config cell), plus
   deterministic retrieval, abstention, and citation metrics.
 
 ## Pipeline
