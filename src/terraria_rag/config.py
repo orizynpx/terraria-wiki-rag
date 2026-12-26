@@ -222,7 +222,7 @@ LLM_TEMPERATURE = 0.0
 LLM_TOP_P = 0.9
 LLM_MAX_TOKENS = 1024
 
-JUDGE_MODEL = "gemma-4-31b-it"
+JUDGE_MODEL = "gemma-4-26b-a4b-it"
 JUDGE_EMBEDDING_MODEL = "gemini-embedding-001"
 
 # Colab secret names checked for the Gemini API key (new name first).
