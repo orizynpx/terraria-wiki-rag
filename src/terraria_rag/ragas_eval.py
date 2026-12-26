@@ -15,6 +15,15 @@ from pathlib import Path
 
 from .config import JUDGE_MODEL
 
+try:
+    # Ragas validates metric LLMs with isinstance(..., InstructorBaseRagasLLM).
+    from ragas.llms.base import InstructorBaseRagasLLM as _InstructorBaseRagasLLM
+except ImportError:  # test/dev environments without the optional eval extras
+
+    class _InstructorBaseRagasLLM:  # type: ignore[no-redef]
+        pass
+
+
 logger = logging.getLogger(__name__)
 
 GEMINI_OPENAI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
@@ -337,7 +346,7 @@ def _retry_delay_seconds(exc: Exception) -> float | None:
     return max(0.0, float(match.group(1)))
 
 
-class _KeyPoolLLM:
+class _KeyPoolLLM(_InstructorBaseRagasLLM):
     """Rotate across per-project Ragas LLMs when a key hits a rate limit.
 
     429 quota errors are scoped per project, so moving to the next key restores
@@ -366,6 +375,9 @@ class _KeyPoolLLM:
         )
         self._cooldown_until[index] = time.monotonic() + delay
         self._cursor = (index + 1) % len(self._llms)
+
+    def generate(self, prompt: str, response_model):
+        return _run_coroutine(self.agenerate(prompt, response_model))
 
     async def agenerate(self, prompt: str, response_model):
         count = len(self._llms)
