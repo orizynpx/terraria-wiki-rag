@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
@@ -14,7 +15,37 @@ from .retrieval import (
     format_contexts,
     fuse_branch_records,
     select_contexts,
+    select_contexts_with_named_pages,
 )
+
+_COMPARISON_CUE_RE = re.compile(
+    r"\b(?:higher|lower|more|less|greater|smaller|better|worse|"
+    r"compare|compared|versus|vs\.?|than)\b",
+    re.IGNORECASE,
+)
+_STAT_CUE_RE = re.compile(
+    r"\b(?:damage|defense|defence|health|mana|speed|knockback|critical|"
+    r"use time|drop rate|value|price|stats?|statistics)\b",
+    re.IGNORECASE,
+)
+
+
+def required_named_pages(
+    question: str,
+    canonical_titles: Sequence[str],
+) -> tuple[str, ...]:
+    """Return explicitly named pages needing stat-chunk coverage.
+
+    Only comparison/stat questions that match at least two canonical pages
+    trigger the extra coverage rule, so summoning/crafting questions keep
+    their normal reranked context selection.
+    """
+    titles = tuple(dict.fromkeys(title for title in canonical_titles if title))
+    if len(titles) < 2:
+        return ()
+    if not (_COMPARISON_CUE_RE.search(question) and _STAT_CUE_RE.search(question)):
+        return ()
+    return titles
 
 
 @dataclass(frozen=True)
@@ -73,7 +104,17 @@ def retrieve(
         reranked,
         top_n=config.preserve_fused_top_n,
     )
-    selected = tuple(select_contexts(selection_order, config=config))
+    named_pages = required_named_pages(question, expansion.canonical_titles)
+    if named_pages:
+        selected = tuple(
+            select_contexts_with_named_pages(
+                selection_order,
+                named_pages,
+                config=config,
+            )
+        )
+    else:
+        selected = tuple(select_contexts(selection_order, config=config))
     contexts = tuple(format_contexts(selected))
     return RetrievalTrace(
         question=question,

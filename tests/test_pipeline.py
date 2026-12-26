@@ -11,6 +11,7 @@ from terraria_rag.index import (
     records_to_table,
 )
 from terraria_rag.pipeline import (
+    required_named_pages,
     retrieve,
     scope_note_for_expansion,
     trace_to_debug_dict,
@@ -117,6 +118,26 @@ def test_retrieve_runs_all_stages_and_returns_contexts(table):
     assert debug["canonical_titles"] == ["Wall of Flesh"]
     assert debug["selected"][0]["chunk_id"] == "c1"
     assert "contexts" in debug
+
+
+def test_required_named_pages_only_triggers_for_multi_page_stat_comparisons():
+    assert required_named_pages(
+        "Which has higher base damage, the Terra Blade or the Influx Waver, "
+        "and by how much?",
+        ["Terra Blade", "Influx Waver"],
+    ) == ("Terra Blade", "Influx Waver")
+    assert required_named_pages(
+        "How much more defense does the Paladin's Shield provide than the Ankh Shield?",
+        ["Paladin's Shield", "Ankh Shield"],
+    ) == ("Paladin's Shield", "Ankh Shield")
+    assert required_named_pages(
+        "How do I summon wof?",
+        ["Wall of Flesh", "Wand of Frosting"],
+    ) == ()
+    assert required_named_pages(
+        "Which has higher base damage, the Terra Blade or the Influx Waver?",
+        ["Terra Blade"],
+    ) == ()
 
 
 def test_scope_note_for_out_of_scope_redirect():

@@ -16,6 +16,7 @@ from terraria_rag.retrieval import (
     rerank_candidates,
     rrf_fuse,
     select_contexts,
+    select_contexts_with_named_pages,
     strip_chunk_header,
 )
 
@@ -99,6 +100,69 @@ def test_select_contexts_allows_first_chunk_when_budget_is_exact():
         max_context_chunks=5, max_chunks_per_page=2, max_context_tokens=250
     )
     assert [c.row_id for c in select_contexts(candidates, config)] == [0]
+
+
+def test_select_contexts_with_named_pages_adds_intro_and_drops_weakest():
+    candidates = [
+        make_candidate(0, page="Influx Waver", section="Crafting", chunk_id="iw-craft"),
+        make_candidate(1, page="Terra Blade", section="Crafting", chunk_id="tb-craft"),
+        make_candidate(2, page="Guide:PvP", section="Weapons", chunk_id="pvp"),
+        make_candidate(3, page="Guide:Lunatic", section="Weapons", chunk_id="lunatic"),
+        make_candidate(4, page="1.4.1", section="Balance", chunk_id="patch"),
+        make_candidate(5, page="Influx Waver", section="Introduction", chunk_id="iw-intro"),
+        make_candidate(6, page="Terra Blade", section="Introduction", chunk_id="tb-intro"),
+    ]
+    config = RetrievalConfig(
+        max_context_chunks=5,
+        max_chunks_per_page=2,
+        max_context_tokens=4000,
+        preserve_fused_top_n=2,
+    )
+    selected = select_contexts_with_named_pages(
+        candidates,
+        ["Terra Blade", "Influx Waver"],
+        config=config,
+    )
+    assert [c.chunk_id for c in selected] == [
+        "iw-craft",
+        "tb-craft",
+        "pvp",
+        "iw-intro",
+        "tb-intro",
+    ]
+
+
+def test_select_contexts_with_named_pages_respects_page_cap_and_budget():
+    candidates = [
+        make_candidate(0, page="A", section="Crafting", tokens=100, chunk_id="a1"),
+        make_candidate(1, page="B", section="Crafting", tokens=100, chunk_id="b1"),
+        make_candidate(2, page="C", section="Notes", tokens=400, chunk_id="c1"),
+        make_candidate(3, page="A", section="Introduction", tokens=100, chunk_id="a-intro"),
+    ]
+    config = RetrievalConfig(
+        max_context_chunks=2,
+        max_chunks_per_page=2,
+        max_context_tokens=200,
+        preserve_fused_top_n=1,
+    )
+    selected = select_contexts_with_named_pages(candidates, ["A"], config=config)
+    assert [c.chunk_id for c in selected] == ["a1", "a-intro"]
+    assert sum(c.token_count for c in selected) <= 200
+
+
+def test_select_contexts_with_named_pages_keeps_selection_if_required_is_too_big():
+    candidates = [
+        make_candidate(0, page="A", section="Crafting", tokens=100, chunk_id="a1"),
+        make_candidate(1, page="B", section="Notes", tokens=100, chunk_id="b1"),
+        make_candidate(2, page="A", section="Introduction", tokens=500, chunk_id="a-intro"),
+    ]
+    config = RetrievalConfig(
+        max_context_chunks=2,
+        max_chunks_per_page=2,
+        max_context_tokens=200,
+    )
+    selected = select_contexts_with_named_pages(candidates, ["A"], config=config)
+    assert [c.chunk_id for c in selected] == ["a1", "b1"]
 
 
 def test_strip_chunk_header_and_format_contexts():

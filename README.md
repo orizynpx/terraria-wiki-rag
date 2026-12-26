@@ -151,5 +151,7 @@ uv pip install --python .venv/bin/python -e '.[dev]'
   `snapshot`, `page_title`, and `token_count`.
 - Retrieval: filtered dense top-50 + filtered BM25 top-50 → RRF (`k=60`) →
   max 2 chunks/page → rerank up to 30 candidates → select max 5 chunks and
-  4,000 tokens of context. Uncited or out-of-range `[n]` markers are ignored.
+  4,000 tokens of context. Multi-page stat/comparison questions also guarantee
+  each explicitly named page's Introduction/stat chunk is represented. Uncited
+  or out-of-range `[n]` markers are ignored.
 - Evaluation inputs/outputs are versioned per run; see `eval/README.md`.

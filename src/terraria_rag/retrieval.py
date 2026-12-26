@@ -237,6 +237,134 @@ def select_contexts(
     return selected
 
 
+def _candidate_key(candidate: Candidate) -> str:
+    return candidate.chunk_id or f"row:{candidate.row_id}"
+
+
+def _is_intro_or_stat_chunk(candidate: Candidate) -> bool:
+    section = candidate.section_title.strip().casefold()
+    return section == "introduction" or section.startswith(
+        ("stats", "statistics", "base stats", "item stats")
+    )
+
+
+def select_contexts_with_named_pages(
+    candidates: Sequence[Candidate],
+    named_pages: Sequence[str],
+    *,
+    config: RetrievalConfig = RETRIEVAL,
+) -> list[Candidate]:
+    """Select contexts, then guarantee stat-bearing coverage for named pages.
+
+    Used for comparison/stat questions that explicitly name multiple wiki
+    pages. Each named page's Introduction/stat chunk (preferring the best one
+    in retrieval order) is inserted if missing, replacing the weakest
+    non-protected, non-required selected chunk. Fused anchors and page/token
+    limits are still respected.
+    """
+    ordered = list(candidates)
+    selected = select_contexts(ordered, config=config)
+    pages = list(dict.fromkeys(page for page in named_pages if page))
+    if not pages:
+        return selected
+
+    order_index = {
+        _candidate_key(candidate): index
+        for index, candidate in enumerate(ordered)
+    }
+    protected_keys = {
+        _candidate_key(candidate)
+        for candidate in ordered[: max(0, config.preserve_fused_top_n)]
+    }
+
+    required: list[Candidate] = []
+    required_keys: set[str] = set()
+    for page in pages:
+        page_candidates = [
+            candidate for candidate in ordered if candidate.page_title == page
+        ]
+        if not page_candidates:
+            continue
+        intro_candidates = [
+            candidate
+            for candidate in page_candidates
+            if _is_intro_or_stat_chunk(candidate)
+        ]
+        representative = (intro_candidates or page_candidates)[0]
+        key = _candidate_key(representative)
+        if key not in required_keys:
+            required_keys.add(key)
+            required.append(representative)
+
+    if not required:
+        return selected
+
+    def _rank(candidate: Candidate) -> int:
+        return order_index.get(_candidate_key(candidate), len(ordered))
+
+    def _used_tokens(items: Sequence[Candidate]) -> int:
+        return sum(candidate.token_count for candidate in items)
+
+    for chunk in required:
+        chunk_key = _candidate_key(chunk)
+        if any(_candidate_key(candidate) == chunk_key for candidate in selected):
+            continue
+
+        # Replace at most one chunk to keep the context count stable. If the
+        # replacement is larger than the victim, drop additional weakest chunks
+        # until the token budget fits. Restore the original selection if even
+        # dropping everything removable cannot fit the required chunk.
+        before = list(selected)
+        inserted = False
+        for _ in range(len(selected) + 1):
+            removable = [
+                candidate
+                for candidate in selected
+                if _candidate_key(candidate) not in required_keys
+                and _candidate_key(candidate) not in protected_keys
+            ]
+            if not removable:
+                removable = [
+                    candidate
+                    for candidate in selected
+                    if _candidate_key(candidate) not in required_keys
+                ]
+            if not removable:
+                break
+
+            same_page = [
+                candidate
+                for candidate in removable
+                if candidate.page_title == chunk.page_title
+            ]
+            page_count = sum(
+                1 for candidate in selected if candidate.page_title == chunk.page_title
+            )
+            if page_count >= config.max_chunks_per_page:
+                pool = same_page
+                if not pool:
+                    break
+            else:
+                pool = removable
+
+            victim = max(pool, key=_rank)
+            selected.remove(victim)
+            fits = (
+                len(selected) < config.max_context_chunks
+                and _used_tokens(selected) + chunk.token_count
+                <= config.max_context_tokens
+            )
+            if fits:
+                selected.append(chunk)
+                inserted = True
+                break
+        if not inserted:
+            selected = before
+
+    selected.sort(key=_rank)
+    return selected
+
+
 def strip_chunk_header(candidate: Candidate) -> str:
     """Remove the leading ``[Page: ... | Section: ...]`` header from chunk text."""
     prefix = f"[Page: {candidate.page_title} | Section: {candidate.section_title}]"

@@ -138,6 +138,35 @@ def test_expand_query_ignores_generic_single_word_redirects():
     assert "Summon weapons" not in expansion.lexical_query
 
 
+def test_expand_query_suppresses_common_word_and_redundant_acronyms():
+    records = build_alias_records(
+        [
+            "Honey Absorbant Sponge",
+            "Terra Blade",
+            "Influx Waver",
+            "Reflective Obsidian Dye",
+            "Remnants of Devotion",
+            "Rod of Discord",
+        ]
+    )
+
+    comparison = expand_query(
+        "Which has higher base damage, the Terra Blade or the Influx Waver, "
+        "and by how much?",
+        records,
+    )
+    assert comparison.canonical_titles == ("Terra Blade", "Influx Waver")
+    assert "Honey Absorbant Sponge" not in comparison.lexical_query
+
+    rod = expand_query(
+        "What is the drop rate of the Rod of Discord from Chaos Elementals?",
+        records,
+    )
+    assert rod.canonical_titles == ("Rod of Discord",)
+    assert "Reflective Obsidian Dye" not in rod.lexical_query
+    assert "Remnants of Devotion" not in rod.lexical_query
+
+
 def test_build_lexical_text_includes_title_section_aliases_and_body():
     text = build_lexical_text(
         "S.D.M.G.",

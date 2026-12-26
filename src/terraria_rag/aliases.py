@@ -263,6 +263,107 @@ class QueryExpansion:
 
 _QUERY_EXPANSION_KINDS = frozenset({"acronym", "compact", "curated"})
 
+# Short acronyms that collide with ordinary English words (for example
+# ``has`` → Honey Absorbant Sponge) add noise rather than resolve a shorthand.
+_COMMON_WORD_ACRONYM_KEYS = frozenset(
+    {
+        "a",
+        "an",
+        "and",
+        "are",
+        "as",
+        "at",
+        "be",
+        "been",
+        "being",
+        "but",
+        "by",
+        "can",
+        "could",
+        "did",
+        "do",
+        "does",
+        "for",
+        "from",
+        "get",
+        "had",
+        "has",
+        "have",
+        "he",
+        "her",
+        "here",
+        "him",
+        "his",
+        "how",
+        "if",
+        "in",
+        "into",
+        "is",
+        "it",
+        "its",
+        "just",
+        "like",
+        "make",
+        "may",
+        "more",
+        "most",
+        "much",
+        "must",
+        "my",
+        "no",
+        "not",
+        "of",
+        "on",
+        "one",
+        "only",
+        "or",
+        "other",
+        "our",
+        "out",
+        "over",
+        "said",
+        "same",
+        "she",
+        "should",
+        "so",
+        "some",
+        "such",
+        "than",
+        "that",
+        "the",
+        "their",
+        "them",
+        "then",
+        "there",
+        "these",
+        "they",
+        "this",
+        "those",
+        "through",
+        "to",
+        "too",
+        "two",
+        "up",
+        "use",
+        "very",
+        "was",
+        "we",
+        "were",
+        "what",
+        "when",
+        "where",
+        "which",
+        "while",
+        "who",
+        "why",
+        "will",
+        "with",
+        "would",
+        "you",
+        "your",
+    }
+)
+
 
 def _alias_lookup(
     records: Sequence[AliasRecord],
@@ -297,9 +398,9 @@ def expand_query(question: str, records: Sequence[AliasRecord]) -> QueryExpansio
         return QueryExpansion(question, (), ())
 
     max_terms = max((len(key.split()) for key in (*in_scope, *out_scope)), default=1)
-    canonical_found: list[str] = []
     out_found: list[str] = []
     question_token_set = set(tokens)
+    matches: list[tuple[int, str, str]] = []
 
     for start in range(len(tokens)):
         for size in range(1, min(max_terms, len(tokens) - start) + 1):
@@ -310,15 +411,31 @@ def expand_query(question: str, records: Sequence[AliasRecord]) -> QueryExpansio
                 # redirect aliases; expanding them adds unrelated pages. Keep
                 # single-token expansion for real shorthands (acronyms,
                 # compact forms, curated aliases), plus multi-word aliases.
-                if len(key.split()) < 2 and kind not in _QUERY_EXPANSION_KINDS:
+                if size < 2 and kind not in _QUERY_EXPANSION_KINDS:
                     continue
-                if title not in canonical_found:
-                    canonical_found.append(title)
+                if kind == "acronym" and key in _COMMON_WORD_ACRONYM_KEYS:
+                    continue
+                matches.append((size, key, title))
             # Only report an out-of-scope match when no in-scope alias owns it.
             if key not in in_scope:
                 for target in out_scope.get(key, ()):
                     if target not in out_found:
                         out_found.append(target)
+
+    # A full title already present in the question owns its component words:
+    # "Rod of Discord" must not also expand the word "rod" to unrelated ROD
+    # acronym pages.
+    long_title_tokens: set[str] = set()
+    for size, _, title in matches:
+        if size > 1:
+            long_title_tokens.update(alias_tokens(title))
+
+    canonical_found: list[str] = []
+    for size, key, title in matches:
+        if size == 1 and key in long_title_tokens:
+            continue
+        if title not in canonical_found:
+            canonical_found.append(title)
 
     additions: list[str] = []
     for title in canonical_found:
