@@ -222,7 +222,7 @@ LLM_TEMPERATURE = 0.0
 LLM_TOP_P = 0.9
 LLM_MAX_TOKENS = 1024
 
-JUDGE_MODEL = "gemini-3.5-flash-lite"
+JUDGE_MODEL = "gemma-4-31b-it"
 JUDGE_EMBEDDING_MODEL = "gemini-embedding-001"
 
 # Colab secret names checked for the Gemini API key (new name first).
@@ -239,7 +239,7 @@ class EvalConfig:
     recall_at_k: int = 20
     run_config_max_workers: int = 2
     run_config_timeout_s: int = 180
-    # Gemini free tier allows ~15 requests/minute for flash-lite.
+    # Google AI Studio free tier enforces tight per-minute and per-day limits.
     ragas_concurrency: int = 1
     ragas_min_interval_seconds: float = 5.0
     ragas_retry_delay_seconds: float = 30.0

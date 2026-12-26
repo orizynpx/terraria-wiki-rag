@@ -75,7 +75,7 @@ def build_ragas_input_rows(
 
 
 def build_ragas_llm(api_key: str, model: str = JUDGE_MODEL):
-    """Create a Ragas instructor LLM backed by Gemini's OpenAI-compatible API.
+    """Create a Ragas instructor LLM via Google AI Studio's OpenAI-compatible API.
 
     Ragas documents that its ``google-genai`` / instructor path can send invalid
     safety settings to Gemini. The OpenAI-compatible endpoint avoids that path,
