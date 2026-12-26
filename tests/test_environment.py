@@ -1,6 +1,9 @@
+import pytest
+
 from terraria_rag import environment
 from terraria_rag.environment import (
     LLAMA_CPP_VERSION,
+    RUNTIME_ENV_VAR,
     detect_runtime,
     find_kaggle_artifact_source,
     find_kaggle_zim,
@@ -9,9 +12,7 @@ from terraria_rag.environment import (
 )
 
 
-def test_detect_runtime_prefers_kaggle_when_colab_markers_exist(monkeypatch):
-    existing = {"/kaggle", "/content"}
-
+def _fake_paths(existing):
     class FakePath:
         def __init__(self, value):
             self.value = str(value)
@@ -19,25 +20,62 @@ def test_detect_runtime_prefers_kaggle_when_colab_markers_exist(monkeypatch):
         def exists(self):
             return self.value in existing
 
-    monkeypatch.setattr(environment, "Path", FakePath)
+    return FakePath
+
+
+def _clear_runtime_env(monkeypatch):
+    for name in (*environment.KAGGLE_ENV_VARS, RUNTIME_ENV_VAR):
+        monkeypatch.delenv(name, raising=False)
+
+
+def test_detect_runtime_prefers_kaggle_when_colab_markers_exist(monkeypatch):
+    _clear_runtime_env(monkeypatch)
+    monkeypatch.setattr(
+        environment, "Path", _fake_paths({"/kaggle/working", "/content"})
+    )
     monkeypatch.setattr(environment.importlib.util, "find_spec", lambda name: object())
     assert detect_runtime() == "kaggle"
 
 
+def test_detect_runtime_uses_kaggle_env_vars(monkeypatch):
+    _clear_runtime_env(monkeypatch)
+    monkeypatch.setenv("KAGGLE_KERNEL_RUN_TYPE", "Interactive")
+    monkeypatch.setattr(environment, "Path", _fake_paths({"/content"}))
+    monkeypatch.setattr(environment.importlib.util, "find_spec", lambda name: object())
+    assert detect_runtime() == "kaggle"
+
+
+def test_detect_runtime_ignores_bare_kaggle_dir_on_colab(monkeypatch):
+    _clear_runtime_env(monkeypatch)
+    monkeypatch.setattr(environment, "Path", _fake_paths({"/kaggle", "/content"}))
+    monkeypatch.setattr(environment.importlib.util, "find_spec", lambda name: object())
+    assert detect_runtime() == "colab"
+
+
 def test_detect_runtime_falls_back_to_colab_and_local(monkeypatch):
-    class FakePath:
-        def __init__(self, value):
-            self.value = str(value)
-
-        def exists(self):
-            return self.value == "/content"
-
-    monkeypatch.setattr(environment, "Path", FakePath)
+    _clear_runtime_env(monkeypatch)
+    monkeypatch.setattr(environment, "Path", _fake_paths({"/content"}))
     monkeypatch.setattr(environment.importlib.util, "find_spec", lambda name: object())
     assert detect_runtime() == "colab"
 
     monkeypatch.setattr(environment.importlib.util, "find_spec", lambda name: None)
     assert detect_runtime() == "local"
+
+
+def test_detect_runtime_override_and_env_take_precedence(monkeypatch):
+    _clear_runtime_env(monkeypatch)
+    monkeypatch.setenv("KAGGLE_KERNEL_RUN_TYPE", "Interactive")
+    monkeypatch.setattr(environment, "Path", _fake_paths({"/kaggle/working"}))
+    monkeypatch.setattr(environment.importlib.util, "find_spec", lambda name: object())
+
+    assert detect_runtime("colab") == "colab"
+    monkeypatch.setenv(RUNTIME_ENV_VAR, "colab")
+    assert detect_runtime() == "colab"
+    assert detect_runtime(" Local ") == "local"
+    assert detect_runtime("LOCAL") == "local"
+
+    with pytest.raises(ValueError):
+        detect_runtime("bogus")
 
 
 def test_find_kaggle_zim_searches_nested_inputs(tmp_path):

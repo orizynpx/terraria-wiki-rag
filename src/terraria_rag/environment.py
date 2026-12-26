@@ -3,21 +3,63 @@
 from __future__ import annotations
 
 import importlib.util
+import os
 from pathlib import Path
 
 DEFAULT_ZIM_FILENAME = "terraria.wiki.gg_en_all_full_2026-10.zim"
 LLAMA_CPP_VERSION = "0.3.37"
+RUNTIME_ENV_VAR = "TERRARIA_RAG_RUNTIME"
+VALID_RUNTIMES = ("colab", "kaggle", "local")
+KAGGLE_ENV_VARS = (
+    "KAGGLE_KERNEL_RUN_TYPE",
+    "KAGGLE_URL_BASE",
+    "KAGGLE_DATA_PROXY_TOKEN",
+    "KAGGLE_USER_SECRETS_TOKEN",
+)
 
 
-def detect_runtime() -> str:
+def _is_kaggle() -> bool:
+    """Detect Kaggle without relying on a bare ``/kaggle`` directory.
+
+    Colab runtimes can contain an unrelated ``/kaggle`` directory, while
+    Kaggle always sets ``KAGGLE_*`` environment variables and has a
+    ``/kaggle/working`` directory.
+    """
+    if any(os.environ.get(name) for name in KAGGLE_ENV_VARS):
+        return True
+    return Path("/kaggle/working").exists()
+
+
+def _is_colab() -> bool:
+    # Kaggle images can have ``google.colab`` installed and a ``/content``
+    # directory, so callers must rule out Kaggle first.
+    return (
+        importlib.util.find_spec("google.colab") is not None
+        and Path("/content").exists()
+    )
+
+
+def detect_runtime(override: str | None = None) -> str:
     """Return ``colab``, ``kaggle``, or ``local`` for the current process.
 
-    Kaggle images can have ``google.colab`` installed and a ``/content``
-    directory, so ``/kaggle`` must win before checking the Colab markers.
+    Precedence:
+    1. ``override`` argument, then the ``TERRARIA_RAG_RUNTIME`` env var.
+    2. Kaggle (``KAGGLE_*`` env vars or ``/kaggle/working``).
+    3. Colab (``google.colab`` importable and ``/content`` present).
+    4. ``local`` fallback.
     """
-    if Path("/kaggle").exists():
+    explicit = override if override is not None else os.environ.get(RUNTIME_ENV_VAR)
+    if explicit:
+        normalized = explicit.strip().lower()
+        if normalized not in VALID_RUNTIMES:
+            raise ValueError(
+                f"Invalid runtime {explicit!r}; expected one of {VALID_RUNTIMES}."
+            )
+        return normalized
+
+    if _is_kaggle():
         return "kaggle"
-    if importlib.util.find_spec("google.colab") is not None and Path("/content").exists():
+    if _is_colab():
         return "colab"
     return "local"
 
